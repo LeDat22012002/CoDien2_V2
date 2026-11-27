@@ -24,7 +24,7 @@ public sealed record WorkReportExportData(
 /// Ô ghi giá trị (khớp web); chỉ dòng tổng của Tổng hợp dùng SUM. Tổ/kíp chưa khóa: cột Ghi chú của Tổng hợp ghi "Chưa chốt".
 /// Không có sheet hướng dẫn nhập, dropdown: dữ liệu nhập trên web.
 /// </summary>
-public static class WorkReportExcelBuilder
+public static partial class WorkReportExcelBuilder
 {
     private const string FontName = "Times New Roman";
     private const double BodyFontSize = 12;
@@ -80,7 +80,7 @@ public static class WorkReportExcelBuilder
         workbook.Style.Font.FontSize = BodyFontSize;
 
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { SummarySheetName, MaterialSheetName };
-        BuildSummarySheet(workbook.Worksheets.Add(SummarySheetName), data);
+        var pieChart = BuildSummarySheet(workbook.Worksheets.Add(SummarySheetName), data);
         BuildMaterialSheet(workbook.Worksheets.Add(MaterialSheetName), data);
         foreach (var form in data.Forms)
         {
@@ -89,6 +89,12 @@ public static class WorkReportExcelBuilder
 
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
+        // ClosedXML không vẽ biểu đồ: chèn biểu đồ tròn giờ công theo đầu mục vào sheet Tổng hợp sau khi lưu
+        if (pieChart is not null)
+        {
+            WorkReportExcelChart.AddPieChart(stream, pieChart);
+        }
+
         return stream.ToArray();
     }
 
@@ -243,7 +249,8 @@ public static class WorkReportExcelBuilder
 
     // ===== Sheet TỔNG HỢP DỮ LIỆU =====
 
-    private static void BuildSummarySheet(IXLWorksheet sheet, WorkReportExportData data)
+    /// <returns>Biểu đồ tròn giờ công theo đầu mục (dòng Tổng) để chèn sau khi lưu; null khi không có số liệu.</returns>
+    private static ExcelPieChart? BuildSummarySheet(IXLWorksheet sheet, WorkReportExportData data)
     {
         var summary = data.Summary;
         var categoryColumns = summary.Columns;
@@ -373,6 +380,28 @@ public static class WorkReportExcelBuilder
 
         sheet.SheetView.FreezeRows(3);
         SetupPrint(sheet, headerRows: 3);
+
+        // Biểu đồ tròn như mẫu: tên đầu mục ở hàng tiêu đề (2), số ở dòng Tổng; đặt bên phải, dưới ô giờ công hiệu dụng
+        var values = categoryColumns
+            .Select(column => summary.Rows.Sum(x => x.MinutesByCategory.GetValueOrDefault(column.Id)))
+            .ToList();
+        if (categoryColumns.Count == 0 || lastDataRow < firstDataRow || values.All(x => x == 0))
+        {
+            return null;
+        }
+
+        return new ExcelPieChart(
+            SummarySheetName,
+            IsPlan(data.Phase) ? "GIỜ CÔNG KẾ HOẠCH THEO ĐẦU MỤC (PHÚT)" : "GIỜ CÔNG THỰC TẾ THEO ĐẦU MỤC (PHÚT)",
+            HeaderRow: 2,
+            ValueRow: row,
+            FirstColumn: 5,
+            Labels: headers.Skip(4).Take(categoryColumns.Count).ToList(),
+            Values: values,
+            AnchorColumn: constantsColumn - 1,
+            AnchorRow: 4,
+            WidthColumns: 8,
+            HeightRows: 22);
     }
 
     // ===== Sheet VẬT TƯ SỬ DỤNG =====

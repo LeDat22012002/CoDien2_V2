@@ -3,8 +3,10 @@ import {
   Button,
   Card,
   Col,
+  DatePicker,
   Empty,
   Row,
+  Segmented,
   Select,
   Skeleton,
   Table,
@@ -12,9 +14,11 @@ import {
   Typography,
   type TableColumnsType,
 } from "antd";
+import type { Dayjs } from "dayjs";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { ErrorState } from "@/shared/components/ErrorState";
+import dayjs from "@/shared/utils/dayjs";
 import { EMPTY_TEXT, formatNumber } from "@/shared/utils/format";
 import {
   CATEGORICAL_COLORS,
@@ -33,10 +37,10 @@ import {
   useWorkWeeks,
 } from "@/modules/workReports/hooks/useWorkReportQueries";
 import type {
+  DashboardPeriod,
   DashboardWorkshop,
   WorkCategory,
   WorkReportDashboard,
-  // WorkWeek,
 } from "@/modules/workReports/types/workReports";
 
 /**
@@ -207,50 +211,54 @@ const WorkshopSummaryTable = ({
         </Tooltip>
       ),
     },
-    numberColumn("Số việc KH", "plannedItems", (item) => item.plannedItemCount),
+    numberColumn(
+      "Số việc kế hoạch",
+      "plannedItems",
+      (item) => item.plannedItemCount,
+    ),
     {
-      title: "Số việc TT",
+      title: "Số việc thực tế",
       key: "actualItems",
       width: 130,
       align: "right",
       render: (_, workshop) => (
         <span>
           {count(workshop.actualItemCount)}
-          {/* {workshop.unplannedItemCount > 0 && (
+          {workshop.unplannedItemCount > 0 && (
             <Typography.Text type="secondary">
               {" "}
               ({count(workshop.unplannedItemCount)} phát sinh)
             </Typography.Text>
-          )} */}
+          )}
         </span>
       ),
     },
     numberColumn(
-      "Số mã vật tư KH",
+      "Số mã vật tư kế hoạch",
       "plannedMaterials",
       (item) => item.plannedMaterialCodeCount,
       120,
     ),
     numberColumn(
-      "Số mã vật tư TT",
+      "Số mã vật tư thực tế",
       "actualMaterials",
       (item) => item.actualMaterialCodeCount,
       120,
     ),
     numberColumn(
-      "Giờ công KH (phút)",
+      "Giờ công kế hoạch (phút)",
       "plannedMinutes",
       (item) => item.plannedMinutes,
       130,
     ),
     numberColumn(
-      "Giờ công TT (phút)",
+      "Giờ công thực tế (phút)",
       "actualMinutes",
       (item) => item.actualMinutes,
       130,
     ),
     {
-      title: "% giờ công TT / KH",
+      title: "% giờ công thực tế / kế hoạch",
       key: "completion",
       width: 140,
       align: "right",
@@ -258,17 +266,17 @@ const WorkshopSummaryTable = ({
     },
   ];
 
-  // const unplannedTotal = sum((item) => item.unplannedItemCount);
+  const unplannedTotal = sum((item) => item.unplannedItemCount);
   const summaryCells = [
     count(sum((item) => item.plannedItemCount)),
     <span key="actualItems">
       {count(sum((item) => item.actualItemCount))}
-      {/* {unplannedTotal > 0 && (
+      {unplannedTotal > 0 && (
         <Typography.Text type="secondary">
           {" "}
           ({count(unplannedTotal)} phát sinh)
         </Typography.Text>
-      )} */}
+      )}
     </span>,
     count(sum((item) => item.plannedMaterialCodeCount)),
     count(sum((item) => item.actualMaterialCodeCount)),
@@ -300,63 +308,152 @@ const WorkshopSummaryTable = ({
   );
 };
 
-/** Nhãn "Tuần 46 – …" của tuần đang xem. */
-// const weekTitle = (week: WorkWeek) =>
-//   `Tuần ${String(week.isoWeek).padStart(2, "0")} – ${week.label}`;
+const PERIOD_OPTIONS: { value: DashboardPeriod; label: string }[] = [
+  { value: "DAY", label: "Ngày" },
+  { value: "WEEK", label: "Tuần" },
+  { value: "MONTH", label: "Tháng" },
+];
+
+/** Chữ của nút lùi / tiến / về kỳ hiện tại theo loại kỳ. */
+const PERIOD_TEXT: Record<
+  DashboardPeriod,
+  { previous: string; next: string; current: string }
+> = {
+  DAY: { previous: "Ngày trước", next: "Ngày sau", current: "Hôm nay" },
+  WEEK: { previous: "Tuần trước", next: "Tuần sau", current: "Tuần hiện tại" },
+  MONTH: {
+    previous: "Tháng trước",
+    next: "Tháng sau",
+    current: "Tháng hiện tại",
+  },
+};
+
+const toDateParam = (date: Dayjs) => date.format("YYYY-MM-DD");
 
 /**
- * Trang công khai, tab "Phân tích": kế hoạch – thực hiện của tuần đang chọn (mặc định tuần đang báo cáo) theo xưởng công khai.
- * Kế hoạch lấy từ form kế hoạch, thực tế từ form báo cáo của cùng tuần.
+ * Trang công khai, tab Dashboard: kế hoạch – thực hiện theo kỳ Ngày / Tuần / Tháng (mặc định tuần đang báo cáo)
+ * theo xưởng công khai. Kế hoạch lấy từ form kế hoạch, thực tế từ form báo cáo của cùng kỳ.
+ * - Tuần: 1 kỳ tuần. Tháng: các tuần có thứ 2 thuộc tháng; số mã vật tư đếm mã khác nhau cả tháng.
+ *   Ngày: dòng có khoảng ngày làm phủ ngày đó, giờ công chia đều theo số ngày của dòng.
  * - 1 hàng 4 biểu đồ: giờ công KH – TT (cột dọc), giờ công TT theo đầu mục (thanh ngang chồng, phút + % trong xưởng),
  *   mã vật tư KH – TT (cột dọc, cặp màu khác giờ công), tỉ trọng giờ công TT của từng xưởng trong nhà máy.
- * - Bảng tổng hợp theo xưởng (bản số của biểu đồ); bấm tên xưởng mở Chi tiết tuần của xưởng.
+ * - Bảng tổng hợp theo xưởng (bản số của biểu đồ); bấm tên xưởng mở Chi tiết tuần của xưởng (tuần tham chiếu của kỳ).
  */
 export const PublicDashboardView = () => {
   const [, setSearchParams] = useSearchParams();
+  const [period, setPeriod] = useState<DashboardPeriod>("WEEK");
+  /** Tuần đang xem (trống = tuần đang báo cáo). */
   const [weekId, setWeekId] = useState<number>();
-  const dashboardQuery = usePublicDashboard(weekId);
+  /** Ngày đang xem (kỳ Ngày) / 1 ngày trong tháng đang xem (kỳ Tháng). */
+  const [date, setDate] = useState<Dayjs>(() => dayjs());
+  const dashboardQuery = usePublicDashboard({
+    period,
+    weekId,
+    date: toDateParam(date),
+  });
   const dashboard = dashboardQuery.data;
-  const weeksQuery = useWorkWeeks(dashboard?.week.isoYear);
+  const weeksQuery = useWorkWeeks(
+    period === "WEEK" ? dashboard?.week?.isoYear : undefined,
+  );
   const weeks = weeksQuery.data ?? [];
-  const currentId = dashboard?.week.id;
+  const currentId = dashboard?.week?.id;
   const weekIndex = weeks.findIndex((week) => week.id === currentId);
+  const text = PERIOD_TEXT[period];
+
+  // Đổi loại kỳ: giữ mốc thời gian đang xem (tuần → ngày/tháng lấy ngày đầu tuần; ngày/tháng → tuần tham chiếu)
+  const changePeriod = (value: DashboardPeriod) => {
+    if (value === "WEEK") {
+      setWeekId(dashboard?.week?.id);
+    } else if (period === "WEEK" && weekId !== undefined && dashboard) {
+      setDate(dayjs(dashboard.from));
+    }
+    setPeriod(value);
+  };
+
+  const unit = period === "DAY" ? "day" : "month";
+  const isCurrent =
+    period === "WEEK" ? weekId === undefined : date.isSame(dayjs(), unit);
+
+  const goCurrent = () => {
+    if (period === "WEEK") setWeekId(undefined);
+    else setDate(dayjs());
+  };
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-bg-container px-3 py-2 md:px-4">
-      <Typography.Text strong>Tuần</Typography.Text>
+      <Segmented<DashboardPeriod>
+        aria-label="Xem theo"
+        options={PERIOD_OPTIONS}
+        value={period}
+        onChange={changePeriod}
+      />
       <div className="flex w-full min-w-0 items-center gap-1 sm:w-auto">
-        <Tooltip title="Tuần trước">
+        <Tooltip title={text.previous}>
           <Button
-            aria-label="Tuần trước"
+            aria-label={text.previous}
             icon={<LeftOutlined />}
-            disabled={weekIndex <= 0}
-            onClick={() => setWeekId(weeks[weekIndex - 1]?.id)}
+            disabled={period === "WEEK" && weekIndex <= 0}
+            onClick={() =>
+              period === "WEEK"
+                ? setWeekId(weeks[weekIndex - 1]?.id)
+                : setDate((current) => current.subtract(1, unit))
+            }
           />
         </Tooltip>
-        <Select
-          aria-label="Chọn tuần"
-          value={currentId}
-          onChange={setWeekId}
-          options={weeks.map((week) => ({ value: week.id, label: week.label }))}
-          loading={weeksQuery.isFetching}
-          showSearch
-          optionFilterProp="label"
-          className="min-w-0 flex-1 sm:w-72 sm:flex-none"
-        />
-        <Tooltip title="Tuần sau">
+        {period === "WEEK" && (
+          <Select
+            aria-label="Chọn tuần"
+            value={currentId}
+            onChange={setWeekId}
+            options={weeks.map((week) => ({
+              value: week.id,
+              label: week.label,
+            }))}
+            loading={weeksQuery.isFetching}
+            showSearch
+            optionFilterProp="label"
+            className="min-w-0 flex-1 sm:w-72 sm:flex-none"
+          />
+        )}
+        {period === "DAY" && (
+          <DatePicker
+            aria-label="Chọn ngày"
+            value={date}
+            onChange={(value) => setDate(value ?? dayjs())}
+            format="DD/MM/YYYY"
+            allowClear={false}
+            className="min-w-0 flex-1 sm:w-44 sm:flex-none"
+          />
+        )}
+        {period === "MONTH" && (
+          <DatePicker
+            aria-label="Chọn tháng"
+            picker="month"
+            value={date}
+            onChange={(value) => setDate(value ?? dayjs())}
+            format="MM/YYYY"
+            allowClear={false}
+            className="min-w-0 flex-1 sm:w-44 sm:flex-none"
+          />
+        )}
+        <Tooltip title={text.next}>
           <Button
-            aria-label="Tuần sau"
+            aria-label={text.next}
             icon={<RightOutlined />}
-            disabled={weekIndex < 0 || weekIndex >= weeks.length - 1}
-            onClick={() => setWeekId(weeks[weekIndex + 1]?.id)}
+            disabled={
+              period === "WEEK" &&
+              (weekIndex < 0 || weekIndex >= weeks.length - 1)
+            }
+            onClick={() =>
+              period === "WEEK"
+                ? setWeekId(weeks[weekIndex + 1]?.id)
+                : setDate((current) => current.add(1, unit))
+            }
           />
         </Tooltip>
       </div>
-      <Button
-        disabled={weekId === undefined}
-        onClick={() => setWeekId(undefined)}
-      >
-        Tuần hiện tại
+      <Button disabled={isCurrent} onClick={goCurrent}>
+        {text.current}
       </Button>
       <Tooltip title="Tải lại">
         <Button
@@ -386,21 +483,28 @@ export const PublicDashboardView = () => {
   // Các thẻ trong hàng cao bằng nhau
   const chartHeight = dashboardChartHeight(dashboard.workshops.length);
 
-  // Mở Chi tiết tuần (báo cáo) của xưởng, đúng tuần đang xem
+  // Mở Chi tiết tuần (báo cáo) của xưởng: tuần đang xem / tuần chứa ngày / tuần đầu của tháng
+  const referenceWeek = dashboard.week;
   const openWorkshop = (workshop: DashboardWorkshop) =>
     setSearchParams(
-      {
-        page: "week",
-        ws: String(workshop.workshopId),
-        week: String(dashboard.week.id),
-        year: String(dashboard.week.isoYear),
-      },
+      referenceWeek
+        ? {
+            page: "week",
+            ws: String(workshop.workshopId),
+            week: String(referenceWeek.id),
+            year: String(referenceWeek.isoYear),
+          }
+        : { page: "week", ws: String(workshop.workshopId) },
       { replace: false },
     );
 
   return (
     <div className="flex flex-col gap-3">
       {toolbar}
+
+      <Typography.Title level={5} className="mb-0">
+        Kế hoạch và thực hiện {dashboard.label}
+      </Typography.Title>
 
       {/* Biểu đồ đầu mục rộng hơn (5 – 8 – 5 – 6 / 24) */}
       <Row gutter={[12, 12]}>

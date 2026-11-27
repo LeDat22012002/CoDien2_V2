@@ -19,7 +19,8 @@ import {
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { ErrorState } from "@/shared/components/ErrorState";
-
+import { ExportExcelButton } from "@/modules/workReports/components/ExportExcelButton";
+import { ImportExcelButton } from "@/modules/workReports/components/ImportExcelButton";
 import { PageHeader } from "@/shared/components/PageHeader";
 import { formatDateTime } from "@/shared/utils/format";
 import { UnitManagementPanel } from "@/modules/workReports/components/UnitManagementPanel";
@@ -42,7 +43,6 @@ import type {
   WorkReportFilter,
   WorkReportPhase,
 } from "@/modules/workReports/types/workReports";
-import { ExportExcelButton } from "./ExportExcelButton";
 
 type TabKey = "grid" | "summary" | "materials" | "units";
 
@@ -391,6 +391,22 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
             workshopId={workshopId}
             weekId={weekId}
             phase={phase}
+          />
+        )}
+      {/* Nhập Excel: cần quyền work-reports.import */}
+      {mode !== "factory" &&
+        scopeQuery.data?.canImport &&
+        workshopId &&
+        weekId && (
+          <ImportExcelButton
+            workshopId={workshopId}
+            weekId={weekId}
+            phase={phase}
+            weekLabel={
+              selectedWeek
+                ? `Tuần ${String(selectedWeek.isoWeek).padStart(2, "0")}`
+                : undefined
+            }
           />
         )}
       {selectedWeek && (

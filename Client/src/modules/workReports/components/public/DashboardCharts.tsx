@@ -347,6 +347,8 @@ interface SharePieChartCardProps {
   unit: string;
   height?: number;
   emptyText?: string;
+  /** Phần đuôi sau % trong tooltip, vd "cả nhà máy" (mặc định), "cả xưởng". */
+  shareLabel?: string;
 }
 
 const RADIAN = Math.PI / 180;
@@ -395,6 +397,7 @@ export const SharePieChartCard = ({
   unit,
   height = CHART_HEIGHT,
   emptyText,
+  shareLabel = "cả nhà máy",
 }: SharePieChartCardProps) => {
   const visible = slices.filter((slice) => slice.value > 0);
   const total = visible.reduce((sum, slice) => sum + slice.value, 0);
@@ -453,8 +456,8 @@ export const SharePieChartCard = ({
                         <Swatch color={slice.color} />
                         <b>{formatNumber(slice.value, 0)}</b> {unit}
                         <span className="text-text-secondary">
-                          ({formatNumber(percentOf(slice.value), 1)}% cả nhà
-                          máy)
+                          ({formatNumber(percentOf(slice.value), 1)}%{" "}
+                          {shareLabel})
                         </span>
                       </div>
                     </TooltipBox>

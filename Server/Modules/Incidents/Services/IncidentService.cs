@@ -212,7 +212,7 @@ public class IncidentService(
             throw new ForbiddenException("Bạn chỉ được bổ sung báo cáo do mình nhập hoặc thuộc xưởng của mình.");
         }
 
-        IncidentRequestValidator.Validate(request, incident.AffectsProduction);
+        IncidentRequestValidator.Validate(request);
 
         incident.OrderNumber = request.OrderNumber;
         incident.ReportLink = request.ReportLink;

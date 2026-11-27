@@ -47,7 +47,10 @@ public class PublicWorkReportsController(
         return Ok(ApiResponse<DailyWorkDto<WeeklyPlanFormDto>>.Ok(result));
     }
 
-    /// <summary>Phân tích kế hoạch – thực hiện tuần weekId (trống = tuần đang báo cáo) của các xưởng công khai.</summary>
+    /// <summary>
+    /// Dashboard kế hoạch – thực hiện của các xưởng công khai theo kỳ: period=WEEK&amp;weekId= (trống = tuần đang báo cáo),
+    /// period=DAY&amp;date=, period=MONTH&amp;date= (1 ngày trong tháng).
+    /// </summary>
     [HttpGet("dashboard")]
     public async Task<ActionResult<ApiResponse<WorkReportDashboardDto>>> GetDashboard(
         [FromQuery] WorkReportDashboardRequest request, CancellationToken cancellationToken)

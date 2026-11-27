@@ -23,6 +23,9 @@ public sealed class WorkReportScope
     /// <summary>work-reports.export: xuất Excel kế hoạch / báo cáo của các xưởng xem được.</summary>
     public bool CanExport { get; init; }
 
+    /// <summary>work-reports.import: nhập Excel vào các tổ/kíp được thêm / sửa dòng.</summary>
+    public bool CanImport { get; init; }
+
     /// <summary>Xem mọi xưởng, chỉ xem: request của trang công khai (IWorkReportScopeService.UsePublicView).</summary>
     public bool CanViewFactory { get; init; }
 

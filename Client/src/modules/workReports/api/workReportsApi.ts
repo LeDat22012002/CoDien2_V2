@@ -8,6 +8,7 @@ import {
 import type {
   CreateWorkReportUnitRequest,
   DailyWork,
+  DashboardQuery,
   EngineerSuggestion,
   EquipmentOption,
   MaterialPurpose,
@@ -100,8 +101,13 @@ export const publicWorkReportsApi = {
   getDailyPlan: (date: string) =>
     httpGet<DailyWork<WorkPlanGrid>>(`${PUBLIC_BASE}/daily/plan`, { date }),
   /** Phân tích kế hoạch – thực hiện tuần weekId (trống = tuần đang báo cáo). */
-  getDashboard: (weekId?: number) =>
-    httpGet<WorkReportDashboard>(`${PUBLIC_BASE}/dashboard`, { weekId }),
+  /** Dashboard theo kỳ: WEEK + weekId (trống = tuần đang báo cáo), DAY / MONTH + date (yyyy-MM-dd). */
+  getDashboard: ({ period, weekId, date }: DashboardQuery) =>
+    httpGet<WorkReportDashboard>(`${PUBLIC_BASE}/dashboard`, {
+      period,
+      weekId: period === "WEEK" ? weekId : undefined,
+      date: period === "WEEK" ? undefined : date,
+    }),
 };
 
 // ===== Cấu hình chung =====

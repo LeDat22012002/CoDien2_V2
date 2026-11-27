@@ -3,12 +3,40 @@ import { ErrorState } from "@/shared/components/ErrorState";
 import { COLUMN_WIDTH } from "@/shared/constants/tableColumns";
 import { useTableScrollY } from "@/shared/hooks/useTableScrollY";
 import { EMPTY_TEXT, formatNumber } from "@/shared/utils/format";
-import { FormStatusTag } from "@/modules/workReports/components/FormStatusTag";
+import {
+  CATEGORICAL_COLORS,
+  OTHER_COLOR,
+} from "@/modules/incidents/constants/incidentDashboard";
+// import { FormStatusTag } from "@/modules/workReports/components/FormStatusTag";
+import {
+  SharePieChartCard,
+  type ShareSlice,
+} from "@/modules/workReports/components/public/DashboardCharts";
 import { useWorkReportSummary } from "@/modules/workReports/hooks/useWorkReportQueries";
 import type {
   WorkReportFilter,
+  WorkReportSummary,
   WorkReportSummaryRow,
 } from "@/modules/workReports/types/workReports";
+
+/** Cao vùng vẽ biểu đồ tròn khi đứng cạnh bảng. */
+const PIE_HEIGHT = 340;
+
+/**
+ * Lát biểu đồ tròn: phút của từng đầu mục ở dòng Tổng cộng (cả xưởng). Màu theo thứ tự cột đầu mục (A, B…) cố định,
+ * quá 8 đầu mục thì phần sau dùng màu "khác".
+ */
+const categorySlices = (summary: WorkReportSummary): ShareSlice[] =>
+  summary.columns.map((category, index) => ({
+    key: String(category.id),
+    label: category.code,
+    fullName: `${category.groupLetter}. ${category.name}`,
+    value: summary.total.minutesByCategory[String(category.id)] ?? 0,
+    color:
+      index < CATEGORICAL_COLORS.length
+        ? CATEGORICAL_COLORS[index]
+        : OTHER_COLOR,
+  }));
 
 /** Cao dòng Tổng cộng (bảng size small): khi scroll.y, Table.Summary fixed nằm ngoài thân bảng nên trừ ra. */
 const SUMMARY_ROW_HEIGHT = 40;
@@ -21,6 +49,8 @@ interface WorkSummaryTableProps {
  * Sheet Tổng hợp: mỗi tổ/kíp 1 dòng — phút công theo đầu mục, tổng, nhân lực quy đổi
  * (= tổng phút ÷ giờ công hiệu dụng/tuần), số đầu mã vật tư. Kế hoạch cộng giờ KH, báo cáo cộng giờ thực tế.
  * Thân bảng cuộn bên trong khung (scroll.y): hàng tiêu đề cột đứng yên ở trên, dòng Tổng cộng ghim ở dưới.
+ * Cạnh bảng (dưới bảng khi màn hình hẹp): biểu đồ tròn giờ công theo đầu mục của cả xưởng (phút + % cả xưởng),
+ * giống biểu đồ ở sheet TỔNG HỢP DỮ LIỆU của file Excel.
  */
 export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
   const summaryQuery = useWorkReportSummary(filter);
@@ -124,15 +154,15 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
         </Typography.Text>
       ),
     },
-    {
-      title: "Trạng thái",
-      dataIndex: "status",
-      key: "status",
-      width: 110,
-      align: "center",
-      render: (value?: WorkReportSummaryRow["status"]) =>
-        value ? <FormStatusTag status={value} /> : null,
-    },
+    // {
+    //   title: "Trạng thái",
+    //   dataIndex: "status",
+    //   key: "status",
+    //   width: 110,
+    //   align: "center",
+    //   render: (value?: WorkReportSummaryRow["status"]) =>
+    //     value ? <FormStatusTag status={value} /> : null,
+    // },
   ];
 
   // scroll.y cần scroll.x là số cụ thể để cột tiêu đề và cột thân bảng khớp nhau
@@ -153,70 +183,88 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
           {summary.title}
         </Typography.Text>
       )}
-      <div ref={containerRef} className="min-h-72 flex-1 overflow-hidden">
-        <Table<WorkReportSummaryRow>
-          rowKey={(row) => row.formId ?? "total"}
-          size="small"
-          bordered
-          loading={summaryQuery.isFetching}
-          columns={columns}
-          dataSource={summary?.rows ?? []}
-          pagination={false}
-          tableLayout="fixed"
-          scroll={{ x: scrollX, y: bodyHeight }}
-          className="[&_.ant-table-cell]:whitespace-nowrap"
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="Chưa có tổ/kíp nào trong tuần này"
-              />
-            ),
-          }}
-          summary={() =>
-            summary && hasTotalRow ? (
-              <Table.Summary fixed="bottom">
-                <Table.Summary.Row className="bg-bg-layout font-semibold">
-                  <Table.Summary.Cell index={0} colSpan={2}>
-                    {summary.total.unitName}
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={2} className="max-md:hidden" />
-                  <Table.Summary.Cell index={3} align="center">
-                    {formatNumber(summary.total.materialCodeCount)}
-                  </Table.Summary.Cell>
-                  {summary.columns.map((category, index) => (
+      <div className="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row">
+        <div
+          ref={containerRef}
+          className="min-h-72 min-w-0 flex-1 overflow-hidden"
+        >
+          <Table<WorkReportSummaryRow>
+            rowKey={(row) => row.formId ?? "total"}
+            size="small"
+            bordered
+            loading={summaryQuery.isFetching}
+            columns={columns}
+            dataSource={summary?.rows ?? []}
+            pagination={false}
+            tableLayout="fixed"
+            scroll={{ x: scrollX, y: bodyHeight }}
+            className="[&_.ant-table-cell]:whitespace-nowrap"
+            locale={{
+              emptyText: (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="Chưa có tổ/kíp nào trong tuần này"
+                />
+              ),
+            }}
+            summary={() =>
+              summary && hasTotalRow ? (
+                <Table.Summary fixed="bottom">
+                  <Table.Summary.Row className="bg-bg-layout font-semibold">
+                    <Table.Summary.Cell index={0} colSpan={2}>
+                      {summary.total.unitName}
+                    </Table.Summary.Cell>
+                    <Table.Summary.Cell index={2} className="max-md:hidden" />
+                    <Table.Summary.Cell index={3} align="center">
+                      {formatNumber(summary.total.materialCodeCount)}
+                    </Table.Summary.Cell>
+                    {summary.columns.map((category, index) => (
+                      <Table.Summary.Cell
+                        key={category.id}
+                        index={4 + index}
+                        align="center"
+                      >
+                        {formatNumber(
+                          summary.total.minutesByCategory[
+                            String(category.id)
+                          ] ?? 0,
+                        )}
+                      </Table.Summary.Cell>
+                    ))}
                     <Table.Summary.Cell
-                      key={category.id}
-                      index={4 + index}
+                      index={4 + summary.columns.length}
                       align="center"
                     >
-                      {formatNumber(
-                        summary.total.minutesByCategory[String(category.id)] ??
-                          0,
-                      )}
+                      {formatNumber(summary.total.totalMinutes)}
                     </Table.Summary.Cell>
-                  ))}
-                  <Table.Summary.Cell
-                    index={4 + summary.columns.length}
-                    align="center"
-                  >
-                    {formatNumber(summary.total.totalMinutes)}
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell
-                    index={5 + summary.columns.length}
-                    align="center"
-                  >
-                    {formatNumber(summary.total.manpower, 2)}
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell
-                    index={6 + summary.columns.length}
-                    align="center"
-                  />
-                </Table.Summary.Row>
-              </Table.Summary>
-            ) : null
-          }
-        />
+                    <Table.Summary.Cell
+                      index={5 + summary.columns.length}
+                      align="center"
+                    >
+                      {formatNumber(summary.total.manpower, 2)}
+                    </Table.Summary.Cell>
+                    <Table.Summary.Cell
+                      index={6 + summary.columns.length}
+                      align="center"
+                    />
+                  </Table.Summary.Row>
+                </Table.Summary>
+              ) : null
+            }
+          />
+        </div>
+        {summary && hasTotalRow && (
+          <div className="shrink-0 xl:w-96">
+            <SharePieChartCard
+              title="Giờ công theo đầu mục (phút)"
+              slices={categorySlices(summary)}
+              unit="phút"
+              height={PIE_HEIGHT}
+              shareLabel="cả xưởng"
+              emptyText="Chưa có giờ công"
+            />
+          </div>
+        )}
       </div>
     </div>
   );

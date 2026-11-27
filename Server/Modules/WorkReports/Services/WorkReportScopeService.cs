@@ -40,6 +40,7 @@ public class WorkReportScopeService(
         var canAssignEngineers = await Has(PermissionCodes.WorkReports.AssignEngineers);
         var canUnlock = await Has(PermissionCodes.WorkReports.Unlock);
         var canExport = await Has(PermissionCodes.WorkReports.Export);
+        var canImport = await Has(PermissionCodes.WorkReports.Import);
         var planRights = new PhaseRights(
             await Has(PermissionCodes.WorkReports.PlanCreate),
             await Has(PermissionCodes.WorkReports.PlanUpdate),
@@ -97,6 +98,7 @@ public class WorkReportScopeService(
             CanAssignEngineers = canAssignEngineers,
             CanUnlock = canUnlock,
             CanExport = canExport,
+            CanImport = canImport,
             EngineerUnitIds = engineerUnitIds,
             EngineerHistory = engineerHistory,
             HeadTeamIds = headTeamIds,
@@ -174,6 +176,7 @@ public class WorkReportScopeService(
             CanConfigure = scope.CanConfigure,
             CanViewFactory = scope.CanViewFactory,
             CanExport = scope.CanExport,
+            CanImport = scope.CanImport,
             Workshops = workshops,
         };
     }

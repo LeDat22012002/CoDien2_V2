@@ -22,7 +22,7 @@ const fileNameOf = (disposition: string | null, fallback: string) => {
 };
 
 /** Thông báo lỗi từ Server (ApiResponse JSON) hoặc theo mã HTTP. */
-const errorMessageOf = async (response: Response) => {
+const errorMessageOf = async (response: Response, action: string) => {
   try {
     const body = (await response.json()) as { message?: string };
     if (body?.message) return body.message;
@@ -31,34 +31,36 @@ const errorMessageOf = async (response: Response) => {
   }
   if (response.status === 401)
     return "Phiên đăng nhập đã hết hạn. Hãy tải lại trang rồi thử lại.";
-  if (response.status === 403) return "Bạn không có quyền xuất Excel.";
-  return "Xuất Excel không thành công. Hãy thử lại.";
+  if (response.status === 403)
+    return `Bạn không có quyền ${action.toLowerCase()}.`;
+  return `${action} không thành công. Hãy thử lại.`;
 };
 
 /**
- * Xuất Excel kế hoạch / báo cáo tuần của xưởng (GET /work-reports/export, quyền work-reports.export) rồi tải file về.
+ * GET file Excel theo xưởng / tuần / giai đoạn rồi tải về máy.
  * Dùng fetch thay cho httpGet vì nhận file nhị phân, không phải JSON.
  */
-export const downloadWorkReportExcel = async ({
-  workshopId,
-  weekId,
-  phase,
-}: WorkReportExportParams) => {
+const downloadExcel = async (
+  path: string,
+  { workshopId, weekId, phase }: WorkReportExportParams,
+  fallbackName: string,
+  action: string,
+) => {
   const query = new URLSearchParams({
     workshopId: String(workshopId),
     weekId: String(weekId),
     phase,
   });
   const token = getAccessToken();
-  const response = await fetch(`${API_BASE}/work-reports/export?${query}`, {
+  const response = await fetch(`${API_BASE}${path}?${query}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
-  if (!response.ok) throw new Error(await errorMessageOf(response));
+  if (!response.ok) throw new Error(await errorMessageOf(response, action));
 
   const blob = await response.blob();
   const fileName = fileNameOf(
     response.headers.get("Content-Disposition"),
-    phase === "PLAN" ? "Ke-hoach-cong-viec.xlsx" : "Bao-cao-cong-viec.xlsx",
+    fallbackName,
   );
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -69,3 +71,30 @@ export const downloadWorkReportExcel = async ({
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
+
+/** Xuất Excel kế hoạch / báo cáo tuần của xưởng (GET /work-reports/export, quyền work-reports.export). */
+export const downloadWorkReportExcel = (params: WorkReportExportParams) =>
+  downloadExcel(
+    "/work-reports/export",
+    params,
+    params.phase === "PLAN"
+      ? "Ke-hoach-cong-viec.xlsx"
+      : "Bao-cao-cong-viec.xlsx",
+    "Xuất Excel",
+  );
+
+/**
+ * Tải file mẫu nhập Excel (GET /work-reports/import/template, quyền work-reports.import):
+ * dữ liệu hiện có trên web + dòng trống để điền, chỉ gồm các tổ/kíp người dùng được nhập.
+ */
+export const downloadWorkReportImportTemplate = (
+  params: WorkReportExportParams,
+) =>
+  downloadExcel(
+    "/work-reports/import/template",
+    params,
+    params.phase === "PLAN"
+      ? "Mau-nhap-ke-hoach.xlsx"
+      : "Mau-nhap-bao-cao.xlsx",
+    "Tải file mẫu",
+  );

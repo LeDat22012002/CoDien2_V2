@@ -1,0 +1,805 @@
+using ClosedXML.Excel;
+using Server.Modules.WorkReports.DTOs;
+using Server.Modules.WorkReports.Entities;
+
+namespace Server.Modules.WorkReports.Services;
+
+/// <summary>1 tổ/kíp trong file mẫu nhập: form, dòng đã có, dòng gợi ý KH (báo cáo), nhân viên của tổ/kíp.</summary>
+public sealed record WorkReportTemplateForm(
+    WeeklyFormDto Form,
+    IReadOnlyList<WorkItemDtoBase> Items,
+    IReadOnlyList<WorkPlanItemDto> Suggestions,
+    IReadOnlyList<WorkerOptionDto> Members);
+
+/// <summary>Dữ liệu dựng file mẫu nhập (1 xưởng, 1 tuần, 1 giai đoạn; chỉ tổ/kíp người tải được nhập).</summary>
+public sealed record WorkReportTemplateData(
+    string Phase,
+    int WorkshopId,
+    string WorkshopName,
+    WorkWeekDto Week,
+    IReadOnlyList<WorkCategoryDto> Categories,
+    IReadOnlyList<WorkCategoryDto> SummaryColumns,
+    IReadOnlyList<WorkReportTemplateForm> Forms,
+    IReadOnlyList<WorkMaterialDto> Materials,
+    IReadOnlyList<MaterialPurposeDto> Purposes,
+    DateTime GeneratedAt,
+    string? GeneratedBy);
+
+/// <summary>
+/// Bố cục file mẫu nhập (dùng chung cho bước đọc file khi nhập): tên sheet, hàng bắt đầu dữ liệu, cột ẩn, loại dòng.
+/// </summary>
+public static class WorkReportTemplateLayout
+{
+    /// <summary>Tăng khi đổi cấu trúc mẫu; file mẫu cũ hơn bị từ chối khi nhập.</summary>
+    public const int Version = 1;
+
+    public const string FileType = "WORK_REPORT_IMPORT";
+    public const string GuideSheetName = "HD NHẬP LIỆU";
+    public const string MemberSheetName = "DS NHÂN SỰ";
+    public const string ListSheetName = "_DM";
+    public const string MetaSheetName = "_META";
+
+    /// <summary>Sheet tổ/kíp: dòng 1 tiêu đề, 2–3 tiêu đề cột, 4 số cột; dữ liệu (kể cả dòng nhóm) từ dòng 5.</summary>
+    public const int UnitDataStartRow = 5;
+
+    /// <summary>Sheet Vật tư: dòng 1 tiêu đề, 2 tiêu đề cột, 3 số cột; dữ liệu từ dòng 4.</summary>
+    public const int MaterialDataStartRow = 4;
+
+    /// <summary>Cột ẩn sau cột cuối (tính từ cột cuối + 1): ID dòng, rowVersion, loại dòng.</summary>
+    public const int HiddenIdOffset = 1;
+    public const int HiddenRowVersionOffset = 2;
+    public const int HiddenKindOffset = 3;
+
+    /// <summary>Loại dòng ở cột ẩn: dòng đã có trên web / dòng gợi ý từ kế hoạch (ID = dòng kế hoạch) / trống = dòng mới.</summary>
+    public const string KindWeb = "WEB";
+    public const string KindPlanSuggestion = "KH";
+
+    /// <summary>_META: hàng bắt đầu bảng form (Tên sheet | FormId | UnitId | Tên tổ/kíp).</summary>
+    public const int MetaFormTableRow = 10;
+}
+
+/// <summary>
+/// File mẫu nhập = file xuất + phần để nhập ngược lại: cột ẩn ID / rowVersion / loại dòng, sheet ẩn _META (xưởng, tuần,
+/// giai đoạn, form từng sheet), _DM (danh mục cho dropdown), DS NHÂN SỰ (ẩn), HD NHẬP LIỆU; dropdown đầu mục, GPLV,
+/// mục đích; dòng trống sẵn định dạng (3 dòng mỗi đầu mục, 5 dòng vật tư mỗi tổ); công thức sống: số người (8),
+/// chênh lệch (13), sheet TỔNG HỢP (SUMIFS đúng sheet từng tổ) + biểu đồ tròn. Không khóa sheet: ô xám (tự tính) sửa
+/// cũng bị bỏ qua khi nhập. Excel tính lại toàn bộ công thức khi mở.
+/// </summary>
+public static partial class WorkReportExcelBuilder
+{
+    private static readonly XLColor ComputedFill = XLColor.FromHtml("#F2F2F2");
+    private static readonly XLColor SuggestionFill = XLColor.FromHtml("#FCE4D6");
+    private const int BlankItemRows = 3;
+    private const int BlankMaterialRows = 5;
+
+    /// <summary>Số hàng (kể cả hàng người dùng chèn thêm) được gắn dropdown dưới bảng.</summary>
+    private const int ValidationExtraRows = 300;
+
+    public static string BuildTemplateFileName(string phase, string workshopName, WorkWeekDto week) =>
+        "Mẫu nhập - " + BuildFileName(phase, workshopName, week);
+
+    public static byte[] BuildTemplate(WorkReportTemplateData data)
+    {
+        using var workbook = new XLWorkbook();
+        workbook.Style.Font.FontName = FontName;
+        workbook.Style.Font.FontSize = BodyFontSize;
+        // Công thức ClosedXML ghi không kèm kết quả: buộc Excel tính lại khi mở
+        workbook.FullCalculationOnLoad = true;
+
+        // Thứ tự tab: HD → Tổng hợp → Vật tư → tổ/kíp → DS nhân sự (ẩn) → _DM, _META (ẩn hẳn)
+        var guide = workbook.Worksheets.Add(WorkReportTemplateLayout.GuideSheetName);
+        var summary = workbook.Worksheets.Add(SummarySheetName);
+        var materialSheet = workbook.Worksheets.Add(MaterialSheetName);
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            WorkReportTemplateLayout.GuideSheetName, SummarySheetName, MaterialSheetName,
+            WorkReportTemplateLayout.MemberSheetName, WorkReportTemplateLayout.ListSheetName,
+            WorkReportTemplateLayout.MetaSheetName,
+        };
+        var unitSheets = data.Forms
+            .Select(form => (Form: form, Sheet: workbook.Worksheets.Add(UniqueSheetName(form.Form.UnitName, usedNames))))
+            .ToList();
+        var members = workbook.Worksheets.Add(WorkReportTemplateLayout.MemberSheetName);
+        var lists = workbook.Worksheets.Add(WorkReportTemplateLayout.ListSheetName);
+        var meta = workbook.Worksheets.Add(WorkReportTemplateLayout.MetaSheetName);
+
+        var listRanges = BuildListSheet(lists, data);
+        foreach (var (form, sheet) in unitSheets)
+        {
+            BuildTemplateUnitSheet(sheet, data, form, listRanges);
+        }
+
+        var materialBlocks = BuildTemplateMaterialSheet(materialSheet, data, listRanges);
+        var pieChart = BuildTemplateSummarySheet(
+            summary, data, unitSheets.Select(x => (x.Form, x.Sheet.Name)).ToList(), materialBlocks);
+        BuildGuideSheet(guide, data);
+        BuildMemberSheet(members, data);
+        BuildMetaSheet(meta, data, unitSheets.Select(x => (x.Form.Form, x.Sheet.Name)).ToList());
+
+        members.Visibility = XLWorksheetVisibility.Hidden;
+        lists.Visibility = XLWorksheetVisibility.VeryHidden;
+        meta.Visibility = XLWorksheetVisibility.VeryHidden;
+        guide.SetTabActive();
+
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        if (pieChart is not null)
+        {
+            WorkReportExcelChart.AddPieChart(stream, pieChart);
+        }
+
+        return stream.ToArray();
+    }
+
+    // ===== Sheet tổ/kíp (mẫu nhập) =====
+
+    private sealed record ListRanges(IXLRange? Categories, IXLRange? Purposes);
+
+    private static void BuildTemplateUnitSheet(
+        IXLWorksheet sheet, WorkReportTemplateData data, WorkReportTemplateForm export, ListRanges lists)
+    {
+        var isPlan = IsPlan(data.Phase);
+        var columns = isPlan ? PlanColumns : ReportColumns;
+        var lastColumn = columns.Length;
+        var form = export.Form;
+        var idColumn = lastColumn + WorkReportTemplateLayout.HiddenIdOffset;
+        var rowVersionColumn = lastColumn + WorkReportTemplateLayout.HiddenRowVersionOffset;
+        var kindColumn = lastColumn + WorkReportTemplateLayout.HiddenKindOffset;
+
+        WriteTitle(sheet, lastColumn, 54,
+            $"{(isPlan ? "KẾ HOẠCH CÔNG VIỆC TUẦN TIẾP THEO" : "BÁO CÁO CÔNG VIỆC")} – {form.UnitName} – " +
+            $"{data.WorkshopName} – {WeekText(data.Week)}");
+        WriteColumnHeader(sheet, columns, headerRow: 2);
+        for (var index = 0; index < columns.Length; index++)
+        {
+            sheet.Column(index + 1).Width = columns[index].Width;
+        }
+
+        // Cột ẩn: tên ở hàng 3 để bước đọc file kiểm tra đúng mẫu
+        sheet.Cell(3, idColumn).Value = "ID";
+        sheet.Cell(3, rowVersionColumn).Value = "ROWVERSION";
+        sheet.Cell(3, kindColumn).Value = "LOAI";
+
+        var row = WorkReportTemplateLayout.UnitDataStartRow;
+        WriteGroupRow(sheet, row++, lastColumn, form.OrderLabel, form.UnitName, UnitFill);
+
+        var itemsByCategory = export.Items.ToLookup(x => x.WorkCategoryId);
+        var suggestionsByCategory = export.Suggestions.ToLookup(x => x.WorkCategoryId);
+        var memberCount = export.Members.Count;
+        foreach (var category in data.Categories.Where(x =>
+                     x.IsActive || itemsByCategory[x.Id].Any() || suggestionsByCategory[x.Id].Any()))
+        {
+            WriteGroupRow(sheet, row++, lastColumn, category.GroupLetter, category.Name, CategoryFill);
+            foreach (var item in itemsByCategory[category.Id])
+            {
+                WriteTemplateItemRow(sheet, row, isPlan, form, item, memberCount);
+                sheet.Cell(row, idColumn).Value = item.Id;
+                sheet.Cell(row, rowVersionColumn).Value = item.RowVersion;
+                sheet.Cell(row, kindColumn).Value = WorkReportTemplateLayout.KindWeb;
+                row++;
+            }
+
+            // Báo cáo: dòng kế hoạch chưa đưa vào báo cáo; điền thực tế thì khi nhập được đưa vào báo cáo
+            foreach (var suggestion in suggestionsByCategory[category.Id])
+            {
+                WriteTemplateItemRow(sheet, row, isPlan, form, suggestion, memberCount, isSuggestion: true);
+                sheet.Cell(row, idColumn).Value = suggestion.Id;
+                sheet.Cell(row, kindColumn).Value = WorkReportTemplateLayout.KindPlanSuggestion;
+                row++;
+            }
+
+            for (var blank = 0; blank < BlankItemRows; blank++)
+            {
+                WriteTemplateBlankRow(sheet, row++, isPlan, form, category, memberCount);
+            }
+        }
+
+        var lastRow = Math.Max(row - 1, WorkReportTemplateLayout.UnitDataStartRow);
+        var body = sheet.Range(WorkReportTemplateLayout.UnitDataStartRow, 1, lastRow, lastColumn);
+        ApplyBorders(body);
+        body.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+
+        // Dropdown: (3) đầu mục; báo cáo: (15) GPLV. Gắn cả phần dưới bảng cho dòng người dùng chèn thêm
+        var validationEnd = lastRow + ValidationExtraRows;
+        if (lists.Categories is not null)
+        {
+            var categoryValidation = sheet.Range(WorkReportTemplateLayout.UnitDataStartRow + 1, 3, validationEnd, 3)
+                .CreateDataValidation();
+            categoryValidation.List(lists.Categories, true);
+            categoryValidation.ErrorStyle = XLErrorStyle.Warning;
+            categoryValidation.ErrorTitle = "Đầu mục";
+            categoryValidation.ErrorMessage = "Chọn đầu mục trong danh sách (BT-LV1, BT Phản ứng…).";
+        }
+
+        if (!isPlan)
+        {
+            var permit = sheet.Range(WorkReportTemplateLayout.UnitDataStartRow + 1, 15, validationEnd, 15)
+                .CreateDataValidation();
+            permit.List("\"Có,Không\"", true);
+            permit.ErrorStyle = XLErrorStyle.Warning;
+            permit.ErrorTitle = "GPLV";
+            permit.ErrorMessage = "Chọn Có hoặc Không (để trống nếu không có).";
+        }
+
+        sheet.Column(idColumn).Hide();
+        sheet.Column(rowVersionColumn).Hide();
+        sheet.Column(kindColumn).Hide();
+        sheet.SheetView.FreezeRows(4);
+        SetupPrint(sheet, headerRows: 4);
+    }
+
+    /// <summary>Dòng đã có / dòng gợi ý KH: giá trị như web; ô tự tính (xám) dùng công thức; giờ TT ghi đúng giá trị đã nhập (trống = theo KH).</summary>
+    private static void WriteTemplateItemRow(
+        IXLWorksheet sheet, int row, bool isPlan, WeeklyFormDto form, WorkItemDtoBase item, int memberCount,
+        bool isSuggestion = false)
+    {
+        WriteTemplateRowFrame(sheet, row, isPlan, form, item.IsWholeUnit ? item.WorkerCount : memberCount);
+        if (isSuggestion)
+        {
+            var marker = sheet.Cell(row, 1);
+            marker.Value = WorkReportTemplateLayout.KindPlanSuggestion;
+            marker.Style.Fill.BackgroundColor = SuggestionFill;
+            marker.Style.Font.Bold = true;
+            sheet.Range(row, 2, row, isPlan ? PlanColumns.Length : ReportColumns.Length).Style.Font.Italic = true;
+        }
+        else
+        {
+            Set(sheet.Cell(row, 1), item.Tt);
+        }
+
+        sheet.Cell(row, 3).Value = item.CategoryCode;
+        sheet.Cell(row, 4).Value = item.Code;
+        sheet.Cell(row, 5).Value = item.EquipmentCode ?? item.EquipmentName ?? string.Empty;
+        sheet.Cell(row, 6).Value = item.Description;
+        WriteDates(sheet.Cell(row, 7), item.StartDate, item.EndDate);
+        sheet.Cell(row, 9).Value = WorkersText(item);
+        sheet.Cell(row, 10).Value = item.Engineers.Count > 0
+            ? string.Join(", ", item.Engineers.Select(x => x.FullName))
+            : form.EngineerNames ?? string.Empty;
+
+        switch (item)
+        {
+            case WorkPlanItemDto plan when isPlan:
+                SetNumber(sheet.Cell(row, 11), plan.PlannedMinutes);
+                sheet.Cell(row, 12).Value = plan.Note ?? string.Empty;
+                break;
+            case WorkPlanItemDto plan:
+                // Dòng gợi ý KH ở báo cáo: giờ KH khóa (xám), thực tế để trống cho người dùng điền
+                SetNumber(sheet.Cell(row, 11), plan.PlannedMinutes);
+                sheet.Cell(row, 11).Style.Fill.BackgroundColor = ComputedFill;
+                sheet.Cell(row, 18).Value = plan.Note ?? string.Empty;
+                break;
+            case WorkReportItemDto report:
+                SetNumber(sheet.Cell(row, 11), report.PlannedMinutes);
+                if (!report.IsUnplanned)
+                {
+                    // Dòng lấy từ kế hoạch: báo cáo không sửa giờ KH
+                    sheet.Cell(row, 11).Style.Fill.BackgroundColor = ComputedFill;
+                }
+
+                SetNumber(sheet.Cell(row, 12), report.ActualMinutes);
+                if (report.ResultPercent is { } percent)
+                {
+                    sheet.Cell(row, 14).Value = (double)(percent / 100);
+                }
+
+                sheet.Cell(row, 15).Value = report.WorkPermit ?? string.Empty;
+                sheet.Cell(row, 16).Value = report.FiveS ?? string.Empty;
+                sheet.Cell(row, 17).Value = report.Explanation ?? string.Empty;
+                sheet.Cell(row, 18).Value = report.Note ?? string.Empty;
+                break;
+        }
+    }
+
+    /// <summary>Dòng trống sẵn định dạng dưới mỗi đầu mục: (3) điền sẵn mã đầu mục, công thức (8) và (13).</summary>
+    private static void WriteTemplateBlankRow(
+        IXLWorksheet sheet, int row, bool isPlan, WeeklyFormDto form, WorkCategoryDto category, int memberCount)
+    {
+        WriteTemplateRowFrame(sheet, row, isPlan, form, memberCount);
+        sheet.Cell(row, 3).Value = category.Code;
+    }
+
+    /// <summary>Định dạng chung 1 dòng nhập: căn giữa, xuống dòng; ô tự tính nền xám + công thức; số / % / ngày.</summary>
+    private static void WriteTemplateRowFrame(IXLWorksheet sheet, int row, bool isPlan, WeeklyFormDto form, int wholeUnitCount)
+    {
+        var lastColumn = isPlan ? PlanColumns.Length : ReportColumns.Length;
+        var cells = sheet.Range(row, 1, row, lastColumn);
+        cells.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        cells.Style.Alignment.WrapText = true;
+        sheet.Cell(row, 6).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+
+        // Ô tự tính: TT, Tổ thực hiện, Số người, KTV, Chênh lệch
+        foreach (var column in isPlan ? new[] { 1, 2, 8, 10 } : new[] { 1, 2, 8, 10, 13 })
+        {
+            sheet.Cell(row, column).Style.Fill.BackgroundColor = ComputedFill;
+        }
+
+        var unit = sheet.Cell(row, 2);
+        unit.Value = form.UnitName;
+        unit.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+
+        // (8) Số người: đếm tên cách nhau dấu phẩy ở (9); "Cả tổ…" = số người của tổ/kíp
+        sheet.Cell(row, 8).FormulaA1 =
+            $"IF(TRIM(I{row})=\"\",\"\",IF(ISNUMBER(SEARCH(\"{WholeUnitLabel}\",I{row})),{wholeUnitCount}," +
+            $"LEN(TRIM(I{row}))-LEN(SUBSTITUTE(TRIM(I{row}),\",\",\"\"))+1))";
+        sheet.Cell(row, 11).Style.NumberFormat.Format = NumberFormat;
+
+        if (!isPlan)
+        {
+            sheet.Cell(row, 12).Style.NumberFormat.Format = NumberFormat;
+            // (13) Chênh lệch = kế hoạch − thực tế (thực tế trống = theo kế hoạch)
+            var diff = sheet.Cell(row, 13);
+            diff.FormulaA1 =
+                $"IF(AND(K{row}=\"\",L{row}=\"\"),\"\",N(K{row})-IF(L{row}=\"\",N(K{row}),N(L{row})))";
+            diff.Style.NumberFormat.Format = "#,##0.##;[Red]-#,##0.##";
+            sheet.Cell(row, 14).Style.NumberFormat.Format = "0%";
+        }
+    }
+
+    // ===== Sheet VẬT TƯ (mẫu nhập) =====
+
+    /// <summary>Vùng dữ liệu vật tư của từng form (để Tổng hợp đếm số mã VT).</summary>
+    private sealed record MaterialBlock(int FirstRow, int LastRow);
+
+    private static Dictionary<int, MaterialBlock> BuildTemplateMaterialSheet(
+        IXLWorksheet sheet, WorkReportTemplateData data, ListRanges lists)
+    {
+        var isPlan = IsPlan(data.Phase);
+        string[] headers = isPlan
+            ? ["TT", "Mã công việc", "Mã VT", "Tên VT\n(Tên ngắn)", "ĐVT", "Số lượng", "KTV phụ trách", "Ghi chú",
+                "Ngày sử dụng", "Mục đích sử dụng"]
+            : ["TT", "Mã công việc", "Mã VT", "Tên VT\n(Tên ngắn)", "ĐVT", "Số lượng kế hoạch", "Số lượng thực tế",
+                "KTV phụ trách", "Ghi chú", "Ngày sử dụng", "Mục đích sử dụng"];
+        double[] widths = isPlan
+            ? [6.9, 25.3, 23.4, 53.4, 10.4, 12, 26.7, 57.7, 16.4, 16]
+            : [6.9, 25.3, 23.4, 53.4, 10.4, 12, 12, 26.7, 57.7, 16.4, 16];
+        var lastColumn = headers.Length;
+        var plannedColumn = 6;
+        var actualColumn = isPlan ? 6 : 7;
+        var engineerColumn = actualColumn + 1;
+        var noteColumn = engineerColumn + 1;
+        var dateColumn = noteColumn + 1;
+        var purposeColumn = dateColumn + 1;
+        var idColumn = lastColumn + WorkReportTemplateLayout.HiddenIdOffset;
+        var rowVersionColumn = lastColumn + WorkReportTemplateLayout.HiddenRowVersionOffset;
+
+        WriteTitle(sheet, lastColumn, 40,
+            $"{(isPlan ? "THỐNG KÊ VẬT TƯ SỬ DỤNG TUẦN TIẾP THEO" : "BÁO CÁO VẬT TƯ SỬ DỤNG")} – " +
+            $"{data.WorkshopName} – {WeekText(data.Week)}");
+        for (var index = 0; index < headers.Length; index++)
+        {
+            sheet.Cell(2, index + 1).Value = headers[index];
+            sheet.Cell(3, index + 1).Value = $"({index + 1})";
+            sheet.Column(index + 1).Width = widths[index];
+        }
+
+        sheet.Cell(2, idColumn).Value = "ID";
+        sheet.Cell(2, rowVersionColumn).Value = "ROWVERSION";
+        StyleHeader(sheet.Range(2, 1, 2, lastColumn), sheet.Range(3, 1, 3, lastColumn));
+        sheet.Row(2).Height = 39.75;
+
+        var blocks = new Dictionary<int, MaterialBlock>();
+        var row = WorkReportTemplateLayout.MaterialDataStartRow;
+        var materialsByForm = data.Materials.ToLookup(x => x.WeeklyFormId);
+        foreach (var export in data.Forms)
+        {
+            var form = export.Form;
+            WriteGroupRow(sheet, row++, lastColumn, form.OrderLabel, form.UnitName, UnitFill);
+            var firstRow = row;
+            var tt = 1;
+            foreach (var material in materialsByForm[form.FormId]
+                         .OrderBy(x => x.WorkItemCode, StringComparer.Ordinal).ThenBy(x => x.Id))
+            {
+                WriteMaterialRowFrame(sheet, row, isPlan, lastColumn, plannedColumn, actualColumn, engineerColumn, dateColumn);
+                Set(sheet.Cell(row, 1), tt++);
+                sheet.Cell(row, 2).Value = material.WorkItemCode;
+                sheet.Cell(row, 3).Value = material.MaterialCode ?? string.Empty;
+                sheet.Cell(row, 4).Value = material.MaterialName;
+                sheet.Cell(row, 5).Value = material.Uom ?? string.Empty;
+                SetNumber(sheet.Cell(row, plannedColumn), material.PlannedQuantity);
+                if (!isPlan)
+                {
+                    // Thực tế ghi đúng giá trị đã nhập (trống = bằng kế hoạch)
+                    SetNumber(sheet.Cell(row, actualColumn), material.ActualQuantity);
+                }
+
+                sheet.Cell(row, engineerColumn).Value = material.EngineerNames ?? form.EngineerNames ?? string.Empty;
+                sheet.Cell(row, noteColumn).Value = material.Note ?? string.Empty;
+                if (material.UsageDate is { } date)
+                {
+                    sheet.Cell(row, dateColumn).Value = date.ToDateTime(TimeOnly.MinValue);
+                }
+
+                sheet.Cell(row, purposeColumn).Value = material.MaterialPurposeCode ?? string.Empty;
+                sheet.Cell(row, idColumn).Value = material.Id;
+                sheet.Cell(row, rowVersionColumn).Value = material.RowVersion;
+                row++;
+            }
+
+            for (var blank = 0; blank < BlankMaterialRows; blank++)
+            {
+                WriteMaterialRowFrame(sheet, row, isPlan, lastColumn, plannedColumn, actualColumn, engineerColumn, dateColumn);
+                sheet.Cell(row, engineerColumn).Value = form.EngineerNames ?? string.Empty;
+                row++;
+            }
+
+            blocks[form.FormId] = new MaterialBlock(firstRow, row - 1);
+        }
+
+        var lastRow = Math.Max(row - 1, WorkReportTemplateLayout.MaterialDataStartRow);
+        var body = sheet.Range(WorkReportTemplateLayout.MaterialDataStartRow, 1, lastRow, lastColumn);
+        ApplyBorders(body);
+        body.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+
+        if (lists.Purposes is not null)
+        {
+            var purpose = sheet.Range(WorkReportTemplateLayout.MaterialDataStartRow, purposeColumn,
+                    lastRow + ValidationExtraRows, purposeColumn)
+                .CreateDataValidation();
+            purpose.List(lists.Purposes, true);
+            purpose.ErrorStyle = XLErrorStyle.Warning;
+            purpose.ErrorTitle = "Mục đích sử dụng";
+            purpose.ErrorMessage = "Chọn mục đích trong danh sách (BTBD, BTSC…).";
+        }
+
+        sheet.Column(idColumn).Hide();
+        sheet.Column(rowVersionColumn).Hide();
+        sheet.SheetView.FreezeRows(3);
+        SetupPrint(sheet, headerRows: 3);
+        return blocks;
+    }
+
+    private static void WriteMaterialRowFrame(
+        IXLWorksheet sheet, int row, bool isPlan, int lastColumn, int plannedColumn, int actualColumn,
+        int engineerColumn, int dateColumn)
+    {
+        var cells = sheet.Range(row, 1, row, lastColumn);
+        cells.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        cells.Style.Alignment.WrapText = true;
+        sheet.Cell(row, 4).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+        sheet.Cell(row, 1).Style.Fill.BackgroundColor = ComputedFill;
+        sheet.Cell(row, engineerColumn).Style.Fill.BackgroundColor = ComputedFill;
+        sheet.Cell(row, plannedColumn).Style.NumberFormat.Format = NumberFormat;
+        sheet.Cell(row, actualColumn).Style.NumberFormat.Format = NumberFormat;
+        sheet.Cell(row, dateColumn).Style.NumberFormat.Format = DateFormat;
+        if (!isPlan)
+        {
+            // Báo cáo: số lượng kế hoạch chỉ xem
+            sheet.Cell(row, plannedColumn).Style.Fill.BackgroundColor = ComputedFill;
+        }
+    }
+
+    // ===== Sheet TỔNG HỢP (công thức sống) =====
+
+    private static ExcelPieChart? BuildTemplateSummarySheet(
+        IXLWorksheet sheet,
+        WorkReportTemplateData data,
+        IReadOnlyList<(WorkReportTemplateForm Form, string SheetName)> units,
+        IReadOnlyDictionary<int, MaterialBlock> materialBlocks)
+    {
+        var isPlan = IsPlan(data.Phase);
+        var columns = data.SummaryColumns;
+        var totalColumn = 5 + columns.Count;
+        var manpowerColumn = totalColumn + 1;
+        var noteColumn = totalColumn + 2;
+        var unitLastColumn = isPlan ? PlanColumns.Length : ReportColumns.Length;
+        var kindLetter = XLHelper.GetColumnLetterFromNumber(unitLastColumn + WorkReportTemplateLayout.HiddenKindOffset);
+
+        WriteTitle(sheet, noteColumn, 40,
+            $"TỔNG HỢP DỮ LIỆU {(isPlan ? "KẾ HOẠCH TUẦN TIẾP THEO" : "BÁO CÁO")} – " +
+            $"{data.WorkshopName} – {WeekText(data.Week)}",
+            titleSize: 16);
+
+        var headers = new List<string> { "STT", "Tổ thực hiện", "KTV phụ trách", "Số lượng đầu MVT" };
+        headers.AddRange(columns.Select(x => $"{x.Code}\n(Phút)"));
+        headers.AddRange(["Tổng giờ công\n(Phút)", "Tổng nhân lực (người)", "Ghi chú"]);
+        for (var index = 0; index < headers.Count; index++)
+        {
+            sheet.Cell(2, index + 1).Value = headers[index];
+            sheet.Cell(3, index + 1).Value = $"({index + 1})";
+        }
+
+        StyleHeader(sheet.Range(2, 1, 2, noteColumn), sheet.Range(3, 1, 3, noteColumn));
+        sheet.Row(2).Height = 45.75;
+
+        var materialSheet = Quote(MaterialSheetName);
+        var row = 4;
+        var firstDataRow = row;
+        var index2 = 1;
+        foreach (var (export, sheetName) in units)
+        {
+            var form = export.Form;
+            var unitSheet = Quote(sheetName);
+            Set(sheet.Cell(row, 1), index2++);
+            var unit = sheet.Cell(row, 2);
+            unit.Value = form.UnitName;
+            unit.Style.Fill.BackgroundColor = UnitFill;
+            unit.Style.Font.Bold = true;
+            unit.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+            sheet.Cell(row, 3).Value = form.EngineerNames ?? string.Empty;
+
+            // (4) Số mã VT khác nhau trong vùng vật tư của tổ (kể cả dòng chèn thêm trong vùng)
+            if (materialBlocks.TryGetValue(form.FormId, out var block) && block.LastRow >= block.FirstRow)
+            {
+                var range = $"{materialSheet}!$C${block.FirstRow}:$C${block.LastRow}";
+                sheet.Cell(row, 4).FormulaA1 = $"SUMPRODUCT(({range}<>\"\")/COUNTIF({range},{range}&\"\"))";
+            }
+
+            // Phút theo đầu mục: SUMIFS trên đúng sheet của tổ theo cột (3)
+            for (var column = 0; column < columns.Count; column++)
+            {
+                var code = columns[column].Code.Replace("\"", "\"\"");
+                sheet.Cell(row, 5 + column).FormulaA1 = isPlan
+                    ? $"SUMIFS({unitSheet}!$K:$K,{unitSheet}!$C:$C,\"{code}\")"
+                    // Báo cáo: thực tế; ô thực tế trống = theo kế hoạch; bỏ dòng gợi ý KH chưa dùng
+                    : $"SUMIFS({unitSheet}!$L:$L,{unitSheet}!$C:$C,\"{code}\",{unitSheet}!${kindLetter}:${kindLetter},\"<>KH\")" +
+                      $"+SUMIFS({unitSheet}!$K:$K,{unitSheet}!$C:$C,\"{code}\",{unitSheet}!$L:$L,\"\",{unitSheet}!${kindLetter}:${kindLetter},\"<>KH\")";
+                sheet.Cell(row, 5 + column).Style.NumberFormat.Format = NumberFormat;
+            }
+
+            var first = XLHelper.GetColumnLetterFromNumber(5);
+            var last = XLHelper.GetColumnLetterFromNumber(Math.Max(4 + columns.Count, 5));
+            var totalCell = sheet.Cell(row, totalColumn);
+            totalCell.FormulaA1 = columns.Count > 0 ? $"SUM({first}{row}:{last}{row})" : "0";
+            totalCell.Style.NumberFormat.Format = NumberFormat;
+            var totalLetter = XLHelper.GetColumnLetterFromNumber(totalColumn);
+            var capacity = form.CapacityMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var manpower = sheet.Cell(row, manpowerColumn);
+            manpower.FormulaA1 = form.CapacityMinutes > 0 ? $"{totalLetter}{row}/{capacity}" : "0";
+            manpower.Style.NumberFormat.Format = "#,##0.00";
+            sheet.Cell(row, noteColumn).Value = form.Status == FormPhaseStatuses.Locked ? string.Empty : "Chưa chốt";
+            sheet.Row(row).Height = 30;
+            row++;
+        }
+
+        var lastDataRow = row - 1;
+        sheet.Cell(row, 2).Value = "Tổng";
+        if (lastDataRow >= firstDataRow)
+        {
+            for (var column = 4; column <= manpowerColumn; column++)
+            {
+                var letter = XLHelper.GetColumnLetterFromNumber(column);
+                var cell = sheet.Cell(row, column);
+                cell.FormulaA1 = $"SUM({letter}{firstDataRow}:{letter}{lastDataRow})";
+                cell.Style.NumberFormat.Format = column == manpowerColumn ? "#,##0.00" : NumberFormat;
+            }
+        }
+
+        sheet.Range(row, 1, row, noteColumn).Style.Font.Bold = true;
+        var body = sheet.Range(firstDataRow, 1, row, noteColumn);
+        ApplyBorders(body);
+        body.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        body.Style.Alignment.WrapText = true;
+        sheet.Range(firstDataRow, 4, row, noteColumn).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+
+        var noteRow = row + 2;
+        string[] notes =
+        [
+            "*** Sheet tự tính theo các sheet tổ/kíp (không cần sửa; khi nhập lên web sheet này được bỏ qua).",
+            "- Cột (4): số mã vật tư khác nhau ở sheet VẬT TƯ SỬ DỤNG của tổ/kíp.",
+            isPlan
+                ? "- Giờ công: cộng cột (11) Theo kế hoạch theo đầu mục ở cột (3)."
+                : "- Giờ công: cộng cột (12) Theo thực tế (ô trống = theo kế hoạch) theo đầu mục ở cột (3); dòng gợi ý KH chưa điền không tính.",
+            "- Tổng nhân lực = tổng giờ công ÷ giờ công hiệu dụng/tuần của tổ/kíp.",
+        ];
+        foreach (var note in notes)
+        {
+            sheet.Cell(noteRow, 1).Value = note;
+            sheet.Cell(noteRow++, 1).Style.Font.Italic = true;
+        }
+
+        sheet.Column(1).Width = 7;
+        sheet.Column(2).Width = 25.4;
+        sheet.Column(3).Width = 27.6;
+        sheet.Column(4).Width = 11;
+        for (var column = 5; column < totalColumn; column++)
+        {
+            sheet.Column(column).Width = 12.6;
+        }
+
+        sheet.Column(totalColumn).Width = 16.3;
+        sheet.Column(manpowerColumn).Width = 15.9;
+        sheet.Column(noteColumn).Width = 24.7;
+        sheet.SheetView.FreezeRows(3);
+        SetupPrint(sheet, headerRows: 3);
+
+        // Biểu đồ tròn theo dòng Tổng (bộ nhớ đệm = số hiện có trên web; Excel tính lại khi mở)
+        if (columns.Count == 0 || lastDataRow < firstDataRow)
+        {
+            return null;
+        }
+
+        var values = columns
+            .Select(column => data.Forms.Sum(form => form.Items
+                .Where(item => item.WorkCategoryId == column.Id)
+                .Sum(item => item switch
+                {
+                    WorkReportItemDto report => report.EffectiveActualMinutes,
+                    WorkPlanItemDto plan => plan.PlannedMinutes ?? 0,
+                    _ => 0m,
+                })))
+            .ToList();
+        return new ExcelPieChart(
+            SummarySheetName,
+            isPlan ? "GIỜ CÔNG KẾ HOẠCH THEO ĐẦU MỤC (PHÚT)" : "GIỜ CÔNG THỰC TẾ THEO ĐẦU MỤC (PHÚT)",
+            HeaderRow: 2,
+            ValueRow: row,
+            FirstColumn: 5,
+            Labels: headers.Skip(4).Take(columns.Count).ToList(),
+            Values: values,
+            AnchorColumn: noteColumn + 1,
+            AnchorRow: 1,
+            WidthColumns: 8,
+            HeightRows: 22);
+    }
+
+    // ===== Sheet phụ =====
+
+    /// <summary>_DM: cột A mã đầu mục đang dùng (dropdown (3)), cột C mã mục đích vật tư.</summary>
+    private static ListRanges BuildListSheet(IXLWorksheet sheet, WorkReportTemplateData data)
+    {
+        sheet.Cell(1, 1).Value = "DAU_MUC";
+        sheet.Cell(1, 2).Value = "TEN_DAU_MUC";
+        sheet.Cell(1, 3).Value = "MUC_DICH";
+        sheet.Cell(1, 4).Value = "TEN_MUC_DICH";
+        var categories = data.Categories.Where(x => x.IsActive).ToList();
+        for (var index = 0; index < categories.Count; index++)
+        {
+            sheet.Cell(index + 2, 1).Value = categories[index].Code;
+            sheet.Cell(index + 2, 2).Value = categories[index].Name;
+        }
+
+        var purposes = data.Purposes.Where(x => x.IsActive).ToList();
+        for (var index = 0; index < purposes.Count; index++)
+        {
+            sheet.Cell(index + 2, 3).Value = purposes[index].Code;
+            sheet.Cell(index + 2, 4).Value = purposes[index].Name ?? string.Empty;
+        }
+
+        return new ListRanges(
+            categories.Count > 0 ? sheet.Range(2, 1, categories.Count + 1, 1) : null,
+            purposes.Count > 0 ? sheet.Range(2, 3, purposes.Count + 1, 3) : null);
+    }
+
+    /// <summary>DS NHÂN SỰ (ẩn): nhân viên từng tổ/kíp để chép đúng tên vào cột (9).</summary>
+    private static void BuildMemberSheet(IXLWorksheet sheet, WorkReportTemplateData data)
+    {
+        string[] headers = ["Tổ/kíp", "Mã NV", "Họ và tên", "Chức danh"];
+        for (var index = 0; index < headers.Length; index++)
+        {
+            sheet.Cell(1, index + 1).Value = headers[index];
+        }
+
+        StyleHeader(sheet.Range(1, 1, 1, headers.Length), sheet.Range(1, 1, 1, headers.Length));
+        var row = 2;
+        foreach (var export in data.Forms)
+        {
+            foreach (var member in export.Members.OrderBy(x => x.FullName, StringComparer.CurrentCulture))
+            {
+                sheet.Cell(row, 1).Value = export.Form.UnitName;
+                sheet.Cell(row, 2).Value = member.EmpCode;
+                sheet.Cell(row, 3).Value = member.FullName;
+                sheet.Cell(row, 4).Value = member.LevelName;
+                row++;
+            }
+        }
+
+        if (row > 2)
+        {
+            ApplyBorders(sheet.Range(2, 1, row - 1, headers.Length));
+        }
+
+        sheet.Column(1).Width = 30;
+        sheet.Column(2).Width = 12;
+        sheet.Column(3).Width = 30;
+        sheet.Column(4).Width = 20;
+        sheet.SheetView.FreezeRows(1);
+    }
+
+    /// <summary>_META (ẩn hẳn): loại file, phiên bản mẫu, xưởng, tuần, giai đoạn; bảng form theo tên sheet.</summary>
+    private static void BuildMetaSheet(
+        IXLWorksheet sheet, WorkReportTemplateData data, IReadOnlyList<(WeeklyFormDto Form, string SheetName)> units)
+    {
+        (string Key, XLCellValue Value)[] values =
+        [
+            ("FileType", WorkReportTemplateLayout.FileType),
+            ("Version", WorkReportTemplateLayout.Version),
+            ("WorkshopId", data.WorkshopId),
+            ("WorkshopName", data.WorkshopName),
+            ("WeekId", data.Week.Id),
+            ("Phase", data.Phase),
+            ("GeneratedAt", data.GeneratedAt.ToString("yyyy-MM-ddTHH:mm:ss")),
+            ("GeneratedBy", data.GeneratedBy ?? string.Empty),
+        ];
+        for (var index = 0; index < values.Length; index++)
+        {
+            sheet.Cell(index + 1, 1).Value = values[index].Key;
+            sheet.Cell(index + 1, 2).Value = values[index].Value;
+        }
+
+        var row = WorkReportTemplateLayout.MetaFormTableRow;
+        sheet.Cell(row, 1).Value = "SheetName";
+        sheet.Cell(row, 2).Value = "FormId";
+        sheet.Cell(row, 3).Value = "UnitId";
+        sheet.Cell(row, 4).Value = "UnitName";
+        foreach (var (form, sheetName) in units)
+        {
+            row++;
+            sheet.Cell(row, 1).Value = sheetName;
+            sheet.Cell(row, 2).Value = form.FormId;
+            sheet.Cell(row, 3).Value = form.UnitId;
+            sheet.Cell(row, 4).Value = form.UnitName;
+        }
+    }
+
+    /// <summary>HD NHẬP LIỆU: cách điền từng cột và những gì bị bỏ qua khi nhập.</summary>
+    private static void BuildGuideSheet(IXLWorksheet sheet, WorkReportTemplateData data)
+    {
+        var isPlan = IsPlan(data.Phase);
+        var title = sheet.Cell(1, 1);
+        title.Value = ($"HƯỚNG DẪN NHẬP LIỆU – {(isPlan ? "KẾ HOẠCH CÔNG VIỆC TUẦN TIẾP THEO" : "BÁO CÁO CÔNG VIỆC")} – " +
+                       $"{data.WorkshopName} – {WeekText(data.Week)}").ToUpperInvariant();
+        title.Style.Font.Bold = true;
+        title.Style.Font.FontSize = 16;
+
+        var lines = new List<(string Text, bool Bold)>
+        {
+            ("1. Cách dùng", true),
+            ("- Mỗi tổ/kíp 1 sheet. Điền vào ô nền trắng; ô nền xám hệ thống tự tính, sửa cũng bị bỏ qua khi nhập.", false),
+            ("- Thêm việc: điền vào dòng trống dưới đầu mục, hoặc chèn thêm dòng (Insert). Đầu mục lấy theo cột (3), không theo vị trí dòng.", false),
+            ("- Dòng không có Hạng mục (6) và Ngày (7) được bỏ qua khi nhập.", false),
+            ("- Không xóa / sửa các cột bị ẩn và không đổi tên sheet: hệ thống dùng để nhận ra dòng đã có trên web.", false),
+            ("- Khi nhập lên web: ô để trống giữ nguyên giá trị đã có trên web; không có dòng nào trên web bị xóa.", false),
+            ("2. Cách ghi từng cột", true),
+            ("- (3) Công việc thực hiện: chọn trong danh sách (BT-LV1, BT-LV2, BT Phản ứng…).", false),
+            ("- (4) Mã công việc: dòng đã có giữ nguyên mã. Dòng mới cần gắn vật tư thì tự ghi 1 mã tạm (vd M1, M2), không trùng trong file; hệ thống cấp mã chính thức khi nhập.", false),
+            ("- (7) Ngày thực hiện: 1 ngày (vd 18/11/2026) hoặc khoảng ngày (vd 16/11 – 18/11/2026), trong tuần đang nhập. Tổ hành chính: trong thứ 2 – thứ 7; làm Chủ nhật thì ghi riêng 1 ngày Chủ nhật.", false),
+            ("- (9) Tên người thực hiện: cách nhau dấu phẩy, ghi đúng họ tên (xem sheet DS NHÂN SỰ: chuột phải tên sheet → Unhide); \"Cả tổ\" = cả tổ/kíp. Tên không khớp vẫn được nhập (đánh dấu để kiểm tra).", false),
+            ("- (11) Giờ công theo kế hoạch: số phút, hoặc 8h (= số người × 8 × 60), hoặc công thức Excel (vd =(2*8*60)/5).", false),
+        };
+        if (!isPlan)
+        {
+            lines.AddRange(
+            [
+                ("- (11) ô xám: dòng lấy từ kế hoạch, không sửa giờ kế hoạch.", false),
+                ("- (12) Giờ công theo thực tế: như (11); để trống = bằng kế hoạch.", false),
+                ("- (14) Kết quả: % (vd 100%). (15) GPLV: Có / Không. (16) 5S, (17) Diễn giải: ghi tự do.", false),
+                ("- Dòng có chữ KH ở cột TT (nền cam): việc trong kế hoạch chưa đưa vào báo cáo. Điền thực tế / kết quả thì khi nhập được đưa vào báo cáo; để trống thì giữ là kế hoạch.", false),
+            ]);
+        }
+
+        lines.AddRange(
+        [
+            ("3. Vật tư (sheet VẬT TƯ SỬ DỤNG)", true),
+            ("- Cột Mã công việc phải trùng mã ở cột (4) của sheet tổ/kíp (kể cả mã tạm của dòng mới); không trùng sẽ báo lỗi khi nhập.", false),
+            (isPlan
+                ? "- Số lượng: số lượng kế hoạch. Mục đích: chọn trong danh sách (BTBD, BTSC…)."
+                : "- Số lượng kế hoạch (xám) chỉ xem; Số lượng thực tế: để trống = bằng kế hoạch, ghi 0 nếu không dùng. Mục đích: chọn trong danh sách.", false),
+            ("4. Sheet TỔNG HỢP DỮ LIỆU", true),
+            ("- Tự tính theo các sheet tổ/kíp và vật tư; không cần sửa; bỏ qua khi nhập.", false),
+            ("5. Nhập lên web", true),
+            ("- Báo cáo công việc tuần → chọn đúng xưởng, tuần, giai đoạn → Nhập Excel → chọn file → xem trước (sửa trực tiếp nếu cần) → Lưu.", false),
+            ("- Chỉ nhập lại vào đúng xưởng / tuần / giai đoạn của file mẫu.", false),
+        ]);
+
+        var row = 3;
+        foreach (var (text, bold) in lines)
+        {
+            // Cách 1 dòng trước mỗi mục (trừ mục đầu)
+            if (bold && row > 3)
+            {
+                row++;
+            }
+
+            var cell = sheet.Cell(row++, 1);
+            cell.Value = text;
+            cell.Style.Font.Bold = bold;
+            cell.Style.Alignment.WrapText = true;
+        }
+
+        sheet.Column(1).Width = 160;
+    }
+
+    /// <summary>'Tên sheet' cho công thức (nháy đơn trong tên nhân đôi).</summary>
+    private static string Quote(string sheetName) => $"'{sheetName.Replace("'", "''")}'";
+}

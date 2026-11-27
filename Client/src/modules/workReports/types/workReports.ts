@@ -60,6 +60,8 @@ export interface MyWorkReportScope {
   canViewFactory: boolean;
   /** Quyền work-reports.export: hiện nút "Xuất Excel". */
   canExport?: boolean;
+  /** Quyền work-reports.import: hiện nút "Nhập Excel". */
+  canImport?: boolean;
   workshops: WorkReportScopeWorkshop[];
 }
 
@@ -588,8 +590,28 @@ export interface DashboardWorkshop {
 }
 
 /** Kế hoạch – thực hiện tuần week theo xưởng công khai. */
+/** Kỳ xem của Dashboard. */
+export type DashboardPeriod = "DAY" | "WEEK" | "MONTH";
+
+/** Kỳ cần xem: tuần theo weekId (trống = tuần đang báo cáo); ngày / tháng theo date (yyyy-MM-dd). */
+export interface DashboardQuery {
+  period: DashboardPeriod;
+  weekId?: number;
+  date?: string;
+}
+
+/** Kế hoạch – thực hiện của 1 kỳ (ngày / tuần / tháng) theo xưởng công khai. */
 export interface WorkReportDashboard {
-  week: WorkWeek;
+  period: DashboardPeriod;
+  /** Khoảng ngày của kỳ (yyyy-MM-dd). */
+  from: string;
+  to: string;
+  /** Vd "Tuần 48 · Tháng 11/2026 (23/11 – 29/11/2026)", "Tháng 11/2026 (…)", "Ngày 26/11/2026". */
+  label: string;
+  /** Tuần tham chiếu: tuần đang xem / tuần chứa ngày / tuần đầu của tháng; null = kỳ chưa có kỳ tuần. */
+  week?: WorkWeek | null;
+  /** Số kỳ tuần được cộng (tháng: 4–5). */
+  weekCount: number;
   /** Đầu mục có phút thực tế ở ít nhất 1 xưởng (thứ tự A, B…). */
   categories: WorkCategory[];
   workshops: DashboardWorkshop[];

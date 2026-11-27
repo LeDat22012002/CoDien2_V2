@@ -54,6 +54,7 @@ import { useIsPublicWorkReport } from "@/modules/workReports/hooks/workReportVie
 import type {
   CreateWorkReportUnitRequest,
   DailyWork,
+  DashboardQuery,
   MaterialPurposeRequest,
   PlanItemRequest,
   ReportItemRequest,
@@ -123,8 +124,15 @@ export const WORK_REPORT_QUERY_KEYS = {
   /** Trang công khai: việc trong ngày, phân tích tuần. */
   daily: (phase: WorkReportPhase, date: string) =>
     ["workReports", "data", "daily", phase, date] as const,
-  dashboard: (weekId?: number) =>
-    ["workReports", "data", "dashboard", weekId] as const,
+  dashboard: (query: DashboardQuery) =>
+    [
+      "workReports",
+      "data",
+      "dashboard",
+      query.period,
+      query.weekId,
+      query.date,
+    ] as const,
   workerOptions: (
     unitId?: number,
     scope?: WorkerOptionScope,
@@ -158,10 +166,10 @@ export const usePublicDailyWork = (phase: WorkReportPhase, date: string) =>
   });
 
 /** Phân tích kế hoạch – thực hiện tuần weekId (trống = tuần đang báo cáo). */
-export const usePublicDashboard = (weekId?: number) =>
+export const usePublicDashboard = (query: DashboardQuery) =>
   useQuery({
-    queryKey: WORK_REPORT_QUERY_KEYS.dashboard(weekId),
-    queryFn: () => publicWorkReportsApi.getDashboard(weekId),
+    queryKey: WORK_REPORT_QUERY_KEYS.dashboard(query),
+    queryFn: () => publicWorkReportsApi.getDashboard(query),
     placeholderData: keepPreviousData,
   });
 

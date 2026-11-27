@@ -37,11 +37,28 @@ public class DailyWorkshopDto<TForm> where TForm : WeeklyFormDto
 }
 
 /// <summary>
-/// Trang công khai, tab "Phân tích": kế hoạch và thực hiện của cùng tuần Week theo xưởng công khai.
+/// Trang công khai, tab Dashboard: kế hoạch và thực hiện của 1 kỳ (ngày / tuần / tháng) theo xưởng công khai.
 /// </summary>
 public class WorkReportDashboardDto
 {
-    public WorkWeekDto Week { get; init; } = null!;
+    /// <summary>DAY | WEEK | MONTH (<see cref="DashboardPeriods"/>).</summary>
+    public string Period { get; init; } = DashboardPeriods.Week;
+
+    /// <summary>Khoảng ngày của kỳ (tháng: từ thứ 2 tuần đầu tới CN tuần cuối của tháng).</summary>
+    public DateOnly From { get; init; }
+    public DateOnly To { get; init; }
+
+    /// <summary>Nhãn kỳ, vd "Tuần 48 · Tháng 11/2026 (23/11 – 29/11/2026)", "Tháng 11/2026 (…)", "Ngày 26/11/2026".</summary>
+    public string Label { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Tuần tham chiếu (mở Chi tiết tuần, danh sách tuần): tuần đang xem / tuần chứa ngày / tuần đầu của tháng.
+    /// Null khi kỳ chưa có kỳ tuần nào (chưa tạo).
+    /// </summary>
+    public WorkWeekDto? Week { get; init; }
+
+    /// <summary>Số kỳ tuần được cộng (tháng: 4–5).</summary>
+    public int WeekCount { get; init; }
 
     /// <summary>Đầu mục có phút thực tế ở ít nhất 1 xưởng (theo thứ tự nhóm A, B…).</summary>
     public IReadOnlyList<WorkCategoryDto> Categories { get; init; } = [];
@@ -55,7 +72,7 @@ public class DashboardWorkshopDto
     public int WorkshopId { get; init; }
     public string WorkshopName { get; init; } = string.Empty;
 
-    /// <summary>Số dòng ở form kế hoạch của tuần.</summary>
+    /// <summary>Số dòng ở form kế hoạch của kỳ (ngày: dòng có khoảng ngày làm phủ ngày đó).</summary>
     public int PlannedItemCount { get; init; }
 
     /// <summary>Số dòng ở form báo cáo của tuần (gồm phát sinh).</summary>
@@ -70,7 +87,7 @@ public class DashboardWorkshopDto
     /// <summary>Số mã khác nhau trong vật tư báo cáo (bỏ vật tư có số lượng thực tế = 0).</summary>
     public int ActualMaterialCodeCount { get; init; }
 
-    /// <summary>Giờ công kế hoạch (phút): tổng cột (11) của form kế hoạch.</summary>
+    /// <summary>Giờ công kế hoạch (phút): tổng cột (11) của form kế hoạch (ngày: chia đều theo số ngày của dòng).</summary>
     public decimal PlannedMinutes { get; init; }
 
     /// <summary>Giờ công thực tế (phút): tổng cột (12) của báo cáo, trống = kế hoạch của dòng.</summary>
@@ -100,6 +117,20 @@ public class DailyWorkRequest
 
 public class WorkReportDashboardRequest
 {
-    /// <summary>Tuần; trống = tuần đang nhập báo cáo hiện tại.</summary>
+    /// <summary>DAY | WEEK | MONTH; trống = WEEK.</summary>
+    public string? Period { get; set; }
+
+    /// <summary>WEEK: tuần; trống = tuần đang nhập báo cáo hiện tại.</summary>
     public int? WeekId { get; set; }
+
+    /// <summary>DAY: ngày xem; MONTH: 1 ngày bất kỳ trong tháng. Trống = hôm nay.</summary>
+    public DateOnly? Date { get; set; }
+}
+
+/// <summary>Kỳ xem của Dashboard.</summary>
+public static class DashboardPeriods
+{
+    public const string Day = "DAY";
+    public const string Week = "WEEK";
+    public const string Month = "MONTH";
 }

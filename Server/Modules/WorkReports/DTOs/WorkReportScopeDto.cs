@@ -18,6 +18,9 @@ public class MyWorkReportScopeDto
     /// <summary>Có quyền work-reports.export: hiện nút "Xuất Excel" (trang công khai không có).</summary>
     public bool CanExport { get; init; }
 
+    /// <summary>Có quyền work-reports.import: hiện nút "Nhập Excel" (trang công khai không có).</summary>
+    public bool CanImport { get; init; }
+
     public IReadOnlyList<WorkReportScopeWorkshopDto> Workshops { get; init; } = [];
 }
 
