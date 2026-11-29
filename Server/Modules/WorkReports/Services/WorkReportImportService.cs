@@ -503,6 +503,9 @@ public class WorkReportImportService(
             return Skip(row, "Bỏ qua theo lựa chọn của bạn.");
         }
 
+        // "thiên" → "Huỳnh Đình Thiên": đổi tên viết tắt / chữ thường về họ tên đầy đủ trước khi so với web
+        row.Workers = CanonicalWorkersText(row.Workers, state);
+
         return row.Id is { } id
             ? EvaluateExistingItem(row, id, state, lookup)
             : EvaluateNewItem(row, state, lookup);
@@ -1062,23 +1065,13 @@ public class WorkReportImportService(
             return ([], true, groups.Select(x => x.Id).ToList(), groups.Sum(x => x.Count));
         }
 
-        var byCode = state.Members
-            .GroupBy(x => x.EmpCode.Trim().ToUpperInvariant())
-            .ToDictionary(g => g.Key, g => g.First());
-        var byName = state.Members
-            .GroupBy(x => TextNormalizer.ToKey(x.FullName))
-            .ToDictionary(g => g.Key, g => g.ToList());
         var workers = new List<WorkItemWorkerRequest>();
         var unknown = new List<string>();
-        foreach (var name in raw.Split([',', ';', '\n', '+'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var name in SplitNames(raw))
         {
-            if (byCode.TryGetValue(name.ToUpperInvariant(), out var byEmpCode))
+            if (MatchMember(name, state) is { } member)
             {
-                workers.Add(new WorkItemWorkerRequest { EmployeeId = byEmpCode.EmployeeId });
-            }
-            else if (byName.TryGetValue(TextNormalizer.ToKey(name), out var matches) && matches.Count == 1)
-            {
-                workers.Add(new WorkItemWorkerRequest { EmployeeId = matches[0].EmployeeId });
+                workers.Add(new WorkItemWorkerRequest { EmployeeId = member.EmployeeId });
             }
             else
             {
@@ -1093,6 +1086,71 @@ public class WorkReportImportService(
         }
 
         return (workers, false, [], workers.Count);
+    }
+
+    private static IEnumerable<string> SplitNames(string text) =>
+        text.Split([',', ';', '\n', '+'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Chữ thường, giữ dấu, gộp khoảng trắng: "  ĐÌNH  thiên" → "đình thiên".</summary>
+    private static string LowerWithMarks(string value) =>
+        string.Join(' ', value.Normalize(System.Text.NormalizationForm.FormC).ToLowerInvariant()
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>
+    /// Tìm nhân viên tổ/kíp theo 1 tên trong ô (9), chỉ nhận khi khớp đúng 1 người:
+    /// mã NV → họ tên đầy đủ (không dấu, không phân biệt hoa thường) → phần cuối họ tên có dấu ("thiên", "đình thiên")
+    /// → phần cuối họ tên không dấu ("thien"). Trùng nhiều người = không khớp (thành tên tự do).
+    /// </summary>
+    private static WorkerOptionDto? MatchMember(string name, FormState state)
+    {
+        var members = state.Members;
+        var code = name.Trim().ToUpperInvariant();
+        var byCode = members.Where(x => x.EmpCode.Trim().ToUpperInvariant() == code).Take(2).ToList();
+        if (byCode.Count == 1)
+        {
+            return byCode[0];
+        }
+
+        var key = TextNormalizer.ToKey(name);
+        if (key.Length == 0)
+        {
+            return null;
+        }
+
+        var lower = LowerWithMarks(name);
+        Func<WorkerOptionDto, bool>[] rules =
+        [
+            x => TextNormalizer.ToKey(x.FullName) == key,
+            x => LowerWithMarks(x.FullName) is var full && (full == lower || full.EndsWith(" " + lower, StringComparison.Ordinal)),
+            x => TextNormalizer.ToKey(x.FullName) is var full && full.EndsWith(" " + key, StringComparison.Ordinal),
+        ];
+        foreach (var rule in rules)
+        {
+            var matches = members.Where(rule).Take(2).ToList();
+            if (matches.Count == 1)
+            {
+                return matches[0];
+            }
+
+            if (matches.Count > 1)
+            {
+                return null; // trùng tên: không đoán, để tên tự do
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Đổi từng tên khớp nhân viên tổ/kíp về họ tên đầy đủ; "Cả tổ…" và tên không khớp giữ nguyên.</summary>
+    private static string? CanonicalWorkersText(string? text, FormState state)
+    {
+        var raw = TextNormalizer.TrimToNull(text);
+        if (raw is null || TextNormalizer.ToKey(raw).StartsWith(TextNormalizer.ToKey(WholeUnitLabel), StringComparison.Ordinal))
+        {
+            return text;
+        }
+
+        return string.Join(", ", SplitNames(raw).Select(name => MatchMember(name, state)?.FullName ?? name));
     }
 
     /// <summary>Lựa chọn KTV phụ trách của tổ/kíp: kỹ sư được phân công + người nhập (+ KTV đang có trên dòng).</summary>
