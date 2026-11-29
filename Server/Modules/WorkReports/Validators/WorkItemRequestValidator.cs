@@ -1,5 +1,6 @@
 using Server.Modules.WorkReports.DTOs;
 using Server.Modules.WorkReports.Entities;
+using Server.Shared.Exceptions;
 using Server.Shared.Extensions;
 
 namespace Server.Modules.WorkReports.Validators;
@@ -59,6 +60,46 @@ public static class WorkItemRequestValidator
             CheckMinutes(errors, "plannedMinutes", request.PlannedMinutes, "Giờ công kế hoạch", required: true);
         }
 
+        CollectReportResult(errors, request);
+        errors.ThrowIfInvalid();
+    }
+
+    /// <summary>Dòng báo cáo lấy từ kế hoạch: chỉ kiểm tra các cột được nhập (12)(14)–(18).</summary>
+    public static void ValidateReportResult(ReportItemRequest request)
+    {
+        var errors = new Dictionary<string, string[]>();
+        CollectReportResult(errors, request);
+        if (request.Note?.Length > NoteMaxLength)
+        {
+            errors["note"] = [$"Ghi chú tối đa {NoteMaxLength} ký tự."];
+        }
+
+        errors.ThrowIfInvalid();
+    }
+
+    public const int CancelReasonMaxLength = 500;
+
+    public static void ValidateCancel(CancelReportItemRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Reason))
+        {
+            throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
+            {
+                ["reason"] = ["Vui lòng nhập lý do hủy."],
+            });
+        }
+
+        if (request.Reason.Length > CancelReasonMaxLength)
+        {
+            throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
+            {
+                ["reason"] = [$"Lý do hủy tối đa {CancelReasonMaxLength} ký tự."],
+            });
+        }
+    }
+
+    private static void CollectReportResult(Dictionary<string, string[]> errors, ReportItemRequest request)
+    {
         CheckMinutes(errors, "actualMinutes", request.ActualMinutes, "Giờ công thực tế", required: false);
 
         if (request.ResultPercent is < 0 or > 100)
@@ -66,10 +107,14 @@ public static class WorkItemRequestValidator
             errors["resultPercent"] = ["Kết quả thực hiện từ 0 đến 100%."];
         }
 
-        // if (request.WorkPermit is not null && !WorkPermitValues.All.Contains(request.WorkPermit))
-        // {
-        //     errors["workPermit"] = ["GPLV chỉ nhận Có / Không hoặc để trống."];
-        // }
+        // GPLV: chọn 1 trong 3 lựa chọn hoặc gõ chữ ngắn (cột DB 20 ký tự)
+        if (request.WorkPermit?.Length > WorkPermitValues.MaxLength)
+        {
+            errors["workPermit"] =
+            [
+                $"GPLV tối đa {WorkPermitValues.MaxLength} ký tự (chọn {string.Join(" / ", WorkPermitValues.All)}).",
+            ];
+        }
 
         if (request.FiveS?.Length > FiveSMaxLength)
         {
@@ -80,8 +125,6 @@ public static class WorkItemRequestValidator
         {
             errors["explanation"] = [$"Diễn giải tối đa {ExplanationMaxLength} ký tự."];
         }
-
-        errors.ThrowIfInvalid();
     }
 
     private static Dictionary<string, string[]> CollectCommon(

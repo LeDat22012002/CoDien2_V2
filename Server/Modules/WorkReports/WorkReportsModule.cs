@@ -37,6 +37,7 @@ public static class WorkReportsModule
         services.AddHostedService<Hubs.WorkReportPresenceCleanupService>();
 
         services.AddScoped<WorkItemSupport>();
+        services.AddScoped<WorkReportPlanSync>();
         services.AddScoped<IWorkerOptionService, WorkerOptionService>();
         services.AddScoped<IWorkPlanService, WorkPlanService>();
         services.AddScoped<IWorkReportService, WorkReportService>();

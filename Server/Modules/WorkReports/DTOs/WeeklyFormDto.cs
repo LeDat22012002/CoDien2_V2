@@ -69,14 +69,8 @@ public class WeeklyPlanFormDto : WeeklyFormDto
 
 public class WeeklyReportFormDto : WeeklyFormDto
 {
-    /// <summary>Dòng báo cáo theo thứ tự đầu mục rồi thứ tự dòng.</summary>
+    /// <summary>Dòng báo cáo (gồm dòng tự đồng bộ từ kế hoạch) theo thứ tự đầu mục rồi thứ tự dòng.</summary>
     public IReadOnlyList<WorkReportItemDto> Items { get; set; } = [];
-
-    /// <summary>
-    /// Dòng kế hoạch chưa đưa vào báo cáo (gợi ý). Chỉ trả cho người đang thêm được dòng báo cáo của tổ/kíp;
-    /// trang xem không thấy.
-    /// </summary>
-    public IReadOnlyList<WorkPlanItemDto> Suggestions { get; set; } = [];
 }
 
 /// <summary>Bảng công việc của 1 xưởng trong 1 tuần (mọi tổ/kíp người gọi xem được).</summary>

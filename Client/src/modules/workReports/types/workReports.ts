@@ -315,17 +315,26 @@ export interface WorkReportItem extends WorkItemBase {
   planItemId?: number | null;
   /** Mã công việc của dòng kế hoạch gốc (báo cáo đánh mã riêng; để đối chiếu). */
   planCode?: string | null;
+  /** Việc phát sinh: sửa / xóa mọi cột. Dòng từ kế hoạch: chỉ nhập (12)–(18), không xóa, hủy được. */
   isUnplanned: boolean;
-  /** Giờ KH chụp từ dòng kế hoạch. */
+  /** (11) Giờ KH. */
   plannedMinutes?: number | null;
+  /** (12) null = chưa nhập (chưa tính giờ công). */
   actualMinutes?: number | null;
+  /** (12) dùng để cộng: chưa nhập / đã hủy = 0. */
   effectiveActualMinutes: number;
-  /** (13) Chênh lệch = kế hoạch − thực tế. */
-  diffMinutes: number;
+  /** (13) Chênh lệch = kế hoạch − thực tế; null khi chưa nhập thực tế / đã hủy. */
+  diffMinutes?: number | null;
   resultPercent?: number | null;
   workPermit?: string | null;
   fiveS?: string | null;
   explanation?: string | null;
+  /** Việc kế hoạch không thực hiện: không tính giờ công báo cáo. */
+  isCancelled: boolean;
+  cancelReason?: string | null;
+  cancelledAt?: string | null;
+  cancelledBy?: string | null;
+  cancelledByName?: string | null;
 }
 
 /** Phần chung của form tuần 1 tổ/kíp ở lưới kế hoạch / báo cáo. */
@@ -369,9 +378,8 @@ export interface WeeklyPlanForm extends WeeklyFormBase {
 }
 
 export interface WeeklyReportForm extends WeeklyFormBase {
+  /** Gồm dòng tự đồng bộ từ kế hoạch (khi báo cáo mở) và việc phát sinh. */
   items: WorkReportItem[];
-  /** Dòng kế hoạch chưa đưa vào báo cáo (chỉ người đang thêm được dòng báo cáo mới có). */
-  suggestions: WorkPlanItem[];
 }
 
 interface WorkGridBase<TPhase extends WorkReportPhase, TForm> {
@@ -615,4 +623,116 @@ export interface WorkReportDashboard {
   /** Đầu mục có phút thực tế ở ít nhất 1 xưởng (thứ tự A, B…). */
   categories: WorkCategory[];
   workshops: DashboardWorkshop[];
+}
+
+// ===== Nhập Excel (xem trước / lưu) =====
+
+/** Trạng thái 1 dòng nhập sau khi Server kiểm tra. */
+export type WorkReportImportStatus =
+  | "NEW"
+  | "UPDATE"
+  | "UNCHANGED"
+  | "ERROR"
+  | "CONFLICT"
+  | "SKIPPED";
+
+/** Phần chung 1 dòng nhập: vị trí trong file, ID web, lựa chọn người dùng, kết quả kiểm tra (Server điền). */
+export interface WorkReportImportRowBase {
+  key: string;
+  formId: number;
+  sheetName: string;
+  sheetRow: number;
+  id?: number | null;
+  rowVersion?: string | null;
+  skip: boolean;
+  overwrite: boolean;
+  status: WorkReportImportStatus;
+  errors: Record<string, string[]>;
+  warnings: string[];
+  changedFields: string[];
+  webValues: Record<string, string | null>;
+  lockedFields: string[];
+  message?: string | null;
+}
+
+/** Giá trị ô dạng chữ như trong file (Server đọc / chuẩn hóa khi kiểm tra). */
+export interface WorkReportImportItemRow extends WorkReportImportRowBase {
+  categoryCode?: string | null;
+  code?: string | null;
+  equipment?: string | null;
+  description?: string | null;
+  dates?: string | null;
+  workers?: string | null;
+  engineers?: string | null;
+  /** (8) Chỉ hiển thị ở màn xem trước (tính từ (9)), Server không dùng. */
+  workerCount?: string | null;
+  plannedMinutes?: string | null;
+  actualMinutes?: string | null;
+  resultPercent?: string | null;
+  workPermit?: string | null;
+  fiveS?: string | null;
+  explanation?: string | null;
+  note?: string | null;
+  cancelReason?: string | null;
+}
+
+export interface WorkReportImportMaterialRow extends WorkReportImportRowBase {
+  workItemCode?: string | null;
+  materialCode?: string | null;
+  materialName?: string | null;
+  uom?: string | null;
+  plannedQuantity?: string | null;
+  actualQuantity?: string | null;
+  note?: string | null;
+  usageDate?: string | null;
+  purposeCode?: string | null;
+}
+
+export interface WorkReportImportData {
+  workshopId: number;
+  weekId: number;
+  phase: WorkReportPhase;
+  fileName?: string | null;
+  items: WorkReportImportItemRow[];
+  materials: WorkReportImportMaterialRow[];
+}
+
+export interface WorkReportImportForm {
+  formId: number;
+  unitId: number;
+  unitName: string;
+  sheetName: string;
+  canImport: boolean;
+  message?: string | null;
+  /** Lựa chọn cột (10) KTV phụ trách: kỹ sư được phân công tổ/kíp + người nhập. */
+  engineers: EngineerOption[];
+  /** Lựa chọn cột (9): nhân viên tổ/kíp (kèm tổ gợi ý của từng người). */
+  members: WorkerOption[];
+}
+
+export interface WorkReportImportCounts {
+  new: number;
+  update: number;
+  unchanged: number;
+  error: number;
+  conflict: number;
+  skipped: number;
+}
+
+export interface WorkReportImportPreview extends WorkReportImportData {
+  workshopName: string;
+  weekLabel: string;
+  forms: WorkReportImportForm[];
+  itemCounts: WorkReportImportCounts;
+  materialCounts: WorkReportImportCounts;
+  canCommit: boolean;
+}
+
+export interface WorkReportImportResult {
+  createdItems: number;
+  updatedItems: number;
+  cancelledItems: number;
+  createdMaterials: number;
+  updatedMaterials: number;
+  notSaved: number;
 }

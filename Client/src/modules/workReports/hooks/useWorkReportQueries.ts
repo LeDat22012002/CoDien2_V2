@@ -5,7 +5,11 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
-  acceptPlanItems,
+  cancelReportItem,
+  commitWorkReportImport,
+  previewWorkReportImport,
+  validateWorkReportImport,
+  restoreReportItem,
   createMaterialPurpose,
   createPlanItem,
   createReportItem,
@@ -574,17 +578,22 @@ export const useDeleteReportItem = () => {
   });
 };
 
-/** Đưa dòng kế hoạch (gợi ý) vào báo cáo. */
-export const useAcceptPlanItems = () => {
+/** Hủy (reason) / bỏ hủy (reason undefined) dòng báo cáo lấy từ kế hoạch. */
+export const useCancelReportItem = () => {
   const invalidate = useInvalidateData();
   return useMutation({
     mutationFn: ({
-      formId,
-      planItemIds,
+      id,
+      rowVersion,
+      reason,
     }: {
-      formId: number;
-      planItemIds: number[];
-    }) => acceptPlanItems(formId, planItemIds),
+      id: number;
+      rowVersion: string;
+      reason?: string;
+    }) =>
+      reason === undefined
+        ? restoreReportItem(id, rowVersion)
+        : cancelReportItem(id, { reason, rowVersion }),
     onSettled: invalidate,
   });
 };
@@ -638,6 +647,35 @@ export const useDeleteWorkMaterial = () => {
   return useMutation({
     mutationFn: ({ id, phase }: { id: number; phase: WorkReportPhase }) =>
       deleteWorkMaterial(id, phase),
+    onSuccess: invalidate,
+  });
+};
+
+// ===== Nhập Excel =====
+
+/** Tải file đã điền lên → xem trước (không ghi DB). */
+export const usePreviewWorkReportImport = () =>
+  useMutation({
+    mutationFn: ({
+      file,
+      ...params
+    }: {
+      file: File;
+      workshopId: number;
+      weekId: number;
+      phase: WorkReportPhase;
+    }) => previewWorkReportImport(file, params),
+  });
+
+/** Kiểm tra lại dữ liệu đã sửa ở màn xem trước. */
+export const useValidateWorkReportImport = () =>
+  useMutation({ mutationFn: validateWorkReportImport });
+
+/** Lưu: làm mới lưới, Tổng hợp, Vật tư. */
+export const useCommitWorkReportImport = () => {
+  const invalidate = useInvalidateData();
+  return useMutation({
+    mutationFn: commitWorkReportImport,
     onSuccess: invalidate,
   });
 };

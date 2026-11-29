@@ -5,6 +5,7 @@ import {
   SaveOutlined,
 } from "@ant-design/icons";
 import { Button, Tooltip } from "antd";
+import type { ReactNode } from "react";
 import { toShortName } from "@/modules/workReports/utils/workReportUtils";
 
 /** Nút lưu / hủy của dòng đang sửa. */
@@ -79,6 +80,7 @@ export const ItemActions = ({
   lockedBy,
   onEdit,
   onDelete,
+  extra,
 }: {
   code: string;
   canUpdate: boolean;
@@ -88,6 +90,8 @@ export const ItemActions = ({
   lockedBy?: string;
   onEdit: () => void;
   onDelete: () => void;
+  /** Nút thêm sau sửa / xóa (vd Hủy / Bỏ hủy dòng báo cáo). */
+  extra?: ReactNode;
 }) =>
   lockedBy ? (
     <EditingByBadge names={[lockedBy]} />
@@ -118,5 +122,6 @@ export const ItemActions = ({
           />
         </Tooltip>
       )}
+      {extra}
     </div>
   );

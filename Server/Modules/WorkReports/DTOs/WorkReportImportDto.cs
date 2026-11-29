@@ -1,0 +1,213 @@
+namespace Server.Modules.WorkReports.DTOs;
+
+// ===== Request =====
+
+/// <summary>Tải file mẫu đã điền lên để xem trước (multipart/form-data). Xưởng / tuần / giai đoạn phải khớp file.</summary>
+public class WorkReportImportUploadRequest
+{
+    public int WorkshopId { get; set; }
+    public int WeekId { get; set; }
+
+    /// <summary>PLAN | REPORT.</summary>
+    public string Phase { get; set; } = string.Empty;
+
+    public IFormFile? File { get; set; }
+}
+
+/// <summary>
+/// Dữ liệu nhập (đọc từ file, có thể đã sửa ở màn xem trước): gửi lại để kiểm tra lại / lưu.
+/// Server luôn kiểm tra lại từ đầu; các trường kết quả (Status, Errors…) do Server điền, gửi lên bị bỏ qua.
+/// </summary>
+public class WorkReportImportDataDto
+{
+    public int WorkshopId { get; set; }
+    public int WeekId { get; set; }
+    public string Phase { get; set; } = string.Empty;
+    public string? FileName { get; set; }
+    public List<WorkReportImportItemRow> Items { get; set; } = [];
+    public List<WorkReportImportMaterialRow> Materials { get; set; } = [];
+}
+
+/// <summary>Phần chung 1 dòng nhập: vị trí trong file, ID web, lựa chọn của người dùng, kết quả kiểm tra.</summary>
+public abstract class WorkReportImportRowBase
+{
+    /// <summary>Khóa dòng trong lần nhập (vd "I:12"), không đổi khi sửa ở màn xem trước.</summary>
+    public string Key { get; set; } = string.Empty;
+
+    public int FormId { get; set; }
+    public string SheetName { get; set; } = string.Empty;
+
+    /// <summary>Số hàng trong sheet (để báo lỗi "sheet!hàng").</summary>
+    public int SheetRow { get; set; }
+
+    /// <summary>ID trên web (cột ẩn); null = dòng mới.</summary>
+    public int? Id { get; set; }
+
+    public string? RowVersion { get; set; }
+
+    /// <summary>Người dùng chọn bỏ qua dòng này khi lưu.</summary>
+    public bool Skip { get; set; }
+
+    /// <summary>Dòng xung đột (web đã sửa sau khi tải file): người dùng chọn ghi đè bằng file.</summary>
+    public bool Overwrite { get; set; }
+
+    // ----- Kết quả (Server điền) -----
+
+    /// <summary><see cref="WorkReportImportStatuses"/>.</summary>
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>Lỗi theo trường (tên thuộc tính camelCase của dòng).</summary>
+    public Dictionary<string, string[]> Errors { get; set; } = [];
+
+    public List<string> Warnings { get; set; } = [];
+
+    /// <summary>Trường có giá trị khác web (dòng sửa) — tô màu ở màn xem trước.</summary>
+    public List<string> ChangedFields { get; set; } = [];
+
+    /// <summary>Giá trị web của các trường (để hiện "web → file").</summary>
+    public Dictionary<string, string?> WebValues { get; set; } = [];
+
+    /// <summary>Trường chỉ xem (vd cột (3)–(11) của dòng báo cáo lấy từ kế hoạch).</summary>
+    public List<string> LockedFields { get; set; } = [];
+
+    /// <summary>Lý do bỏ qua / xung đột.</summary>
+    public string? Message { get; set; }
+}
+
+/// <summary>1 dòng công việc ở sheet tổ/kíp; giá trị ô dạng chữ như người dùng thấy (Server đọc / chuẩn hóa khi kiểm tra).</summary>
+public class WorkReportImportItemRow : WorkReportImportRowBase
+{
+    /// <summary>(3) Mã đầu mục, vd BT-LV1.</summary>
+    public string? CategoryCode { get; set; }
+
+    /// <summary>(4) Mã công việc: dòng có sẵn = mã web; dòng mới = mã tạm (vd M1) để vật tư gắn vào.</summary>
+    public string? Code { get; set; }
+
+    /// <summary>(5) Mã thiết bị (hoặc tên khi không có mã).</summary>
+    public string? Equipment { get; set; }
+
+    public string? Description { get; set; }
+
+    /// <summary>(7) "18/11/2026" hoặc "16/11 – 18/11/2026".</summary>
+    public string? Dates { get; set; }
+
+    /// <summary>(9) Tên cách nhau dấu phẩy, hoặc "Cả tổ" / "Cả tổ Lò cao 1, 2".</summary>
+    public string? Workers { get; set; }
+
+    /// <summary>(10) KTV phụ trách: họ tên cách nhau dấu phẩy (kỹ sư được phân công tổ/kíp hoặc người nhập); trống = người nhập.</summary>
+    public string? Engineers { get; set; }
+
+    public string? PlannedMinutes { get; set; }
+    public string? ActualMinutes { get; set; }
+    public string? ResultPercent { get; set; }
+    public string? WorkPermit { get; set; }
+    public string? FiveS { get; set; }
+    public string? Explanation { get; set; }
+    public string? Note { get; set; }
+
+    /// <summary>(19) Báo cáo: lý do hủy (chỉ dòng lấy từ kế hoạch).</summary>
+    public string? CancelReason { get; set; }
+}
+
+/// <summary>1 dòng ở sheet VẬT TƯ SỬ DỤNG.</summary>
+public class WorkReportImportMaterialRow : WorkReportImportRowBase
+{
+    /// <summary>Mã công việc (mã web hoặc mã tạm của dòng mới cùng tổ/kíp trong file).</summary>
+    public string? WorkItemCode { get; set; }
+
+    public string? MaterialCode { get; set; }
+    public string? MaterialName { get; set; }
+    public string? Uom { get; set; }
+
+    /// <summary>Kế hoạch: số lượng; báo cáo: chỉ xem.</summary>
+    public string? PlannedQuantity { get; set; }
+
+    /// <summary>Báo cáo: số lượng thực tế.</summary>
+    public string? ActualQuantity { get; set; }
+
+    public string? Note { get; set; }
+    public string? UsageDate { get; set; }
+
+    /// <summary>Mã mục đích (BTBD, BTSC…).</summary>
+    public string? PurposeCode { get; set; }
+}
+
+// ===== Response =====
+
+/// <summary>Kết quả đọc + kiểm tra (không ghi DB).</summary>
+public class WorkReportImportPreviewDto : WorkReportImportDataDto
+{
+    public string WorkshopName { get; set; } = string.Empty;
+    public string WeekLabel { get; set; } = string.Empty;
+    public IReadOnlyList<WorkReportImportFormDto> Forms { get; set; } = [];
+    public WorkReportImportCountsDto ItemCounts { get; set; } = new();
+    public WorkReportImportCountsDto MaterialCounts { get; set; } = new();
+
+    /// <summary>Có dòng sẽ được lưu (mới / sửa).</summary>
+    public bool CanCommit { get; set; }
+}
+
+/// <summary>1 tổ/kíp có trong file.</summary>
+public class WorkReportImportFormDto
+{
+    public int FormId { get; set; }
+    public int UnitId { get; set; }
+    public string UnitName { get; set; } = string.Empty;
+    public string SheetName { get; set; } = string.Empty;
+
+    /// <summary>Người nhập đang được thêm / sửa dòng của tổ/kíp (form mở + có quyền).</summary>
+    public bool CanImport { get; set; }
+
+    public string? Message { get; set; }
+
+    /// <summary>Lựa chọn cột (10) KTV phụ trách: kỹ sư được phân công tổ/kíp + người nhập.</summary>
+    public IReadOnlyList<EngineerOptionDto> Engineers { get; set; } = [];
+
+    /// <summary>Lựa chọn cột (9) người thực hiện: nhân viên tổ/kíp (đơn vị có tổ gợi ý: kèm tổ của từng người).</summary>
+    public IReadOnlyList<WorkerOptionDto> Members { get; set; } = [];
+}
+
+public class WorkReportImportCountsDto
+{
+    public int New { get; set; }
+    public int Update { get; set; }
+    public int Unchanged { get; set; }
+    public int Error { get; set; }
+    public int Conflict { get; set; }
+    public int Skipped { get; set; }
+}
+
+/// <summary>Kết quả lưu.</summary>
+public class WorkReportImportResultDto
+{
+    public int CreatedItems { get; set; }
+    public int UpdatedItems { get; set; }
+    public int CancelledItems { get; set; }
+    public int CreatedMaterials { get; set; }
+    public int UpdatedMaterials { get; set; }
+
+    /// <summary>Dòng không lưu (lỗi, xung đột giữ bản web, bỏ qua, không đổi).</summary>
+    public int NotSaved { get; set; }
+}
+
+// ===== Giá trị cố định =====
+
+public static class WorkReportImportStatuses
+{
+    /// <summary>Dòng mới sẽ được thêm.</summary>
+    public const string New = "NEW";
+
+    /// <summary>Dòng có sẵn có ô khác web, sẽ được sửa.</summary>
+    public const string Update = "UPDATE";
+
+    public const string Unchanged = "UNCHANGED";
+
+    /// <summary>Có lỗi: không lưu tới khi sửa hoặc chọn bỏ qua.</summary>
+    public const string Error = "ERROR";
+
+    /// <summary>Web đã sửa sau khi tải file: giữ bản web trừ khi chọn ghi đè.</summary>
+    public const string Conflict = "CONFLICT";
+
+    /// <summary>Không lưu (người dùng bỏ qua, không có quyền, dòng đã hủy / đã xóa trên web…).</summary>
+    public const string Skipped = "SKIPPED";
+}

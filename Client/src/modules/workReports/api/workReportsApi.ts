@@ -35,6 +35,9 @@ import type {
   WorkReportGrid,
   WorkReportItem,
   WorkReportDashboard,
+  WorkReportImportData,
+  WorkReportImportPreview,
+  WorkReportImportResult,
   WorkReportPhase,
   WorkReportSetting,
   WorkReportSummary,
@@ -258,12 +261,18 @@ export const createReportItem = (formId: number, request: ReportItemRequest) =>
     request,
   );
 
-/** Đưa dòng kế hoạch (gợi ý) vào báo cáo, giữ mã công việc. */
-export const acceptPlanItems = (formId: number, planItemIds: number[]) =>
-  httpPost<WorkReportItem[]>(
-    `/work-reports/report/forms/${formId}/items/from-plan`,
-    { planItemIds },
-  );
+/** Hủy việc kế hoạch không thực hiện (lý do bắt buộc). RowVersion lệch → 409. */
+export const cancelReportItem = (
+  id: number,
+  request: { reason: string; rowVersion: string },
+) =>
+  httpPost<WorkReportItem>(`/work-reports/report/items/${id}/cancel`, request);
+
+/** Bỏ hủy. */
+export const restoreReportItem = (id: number, rowVersion: string) =>
+  httpPost<WorkReportItem>(`/work-reports/report/items/${id}/restore`, {
+    rowVersion,
+  });
 
 export const updateReportItem = (
   id: number,
@@ -330,3 +339,26 @@ export const updateWorkMaterial = (
 
 export const deleteWorkMaterial = (id: number, phase: WorkReportPhase) =>
   httpDelete<null>(`/work-reports/${PHASE_PATH[phase]}/materials/${id}`);
+
+// ===== Nhập Excel =====
+
+/** Tải file mẫu đã điền lên → dữ liệu xem trước (Server không ghi DB). */
+export const previewWorkReportImport = (
+  file: File,
+  params: { workshopId: number; weekId: number; phase: WorkReportPhase },
+) => {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("workshopId", String(params.workshopId));
+  body.append("weekId", String(params.weekId));
+  body.append("phase", params.phase);
+  return httpPost<WorkReportImportPreview>("/work-reports/import/preview", body);
+};
+
+/** Kiểm tra lại dữ liệu đã sửa ở màn xem trước (không ghi DB). */
+export const validateWorkReportImport = (data: WorkReportImportData) =>
+  httpPost<WorkReportImportPreview>("/work-reports/import/validate", data);
+
+/** Lưu các dòng mới / sửa hợp lệ (1 transaction). */
+export const commitWorkReportImport = (data: WorkReportImportData) =>
+  httpPost<WorkReportImportResult>("/work-reports/import/commit", data);

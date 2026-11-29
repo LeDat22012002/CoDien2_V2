@@ -362,7 +362,7 @@ export const WorkshopMaterialTable = ({
           }),
         ]),
     leaf({
-      title: "KTV phụ trách",
+      title: "KS phụ trách",
       key: "engineerNames",
       width: COLUMN_WIDTH.name,
       align: "center",

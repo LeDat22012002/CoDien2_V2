@@ -1,19 +1,32 @@
 namespace Server.Modules.WorkReports.Entities;
 
 /// <summary>
-/// Dòng báo cáo tuần: thêm/sửa/xóa tự do trong từng đầu mục khi báo cáo đang mở. Lưu xong là trang xem thấy ngay.
-/// Dòng lấy từ gợi ý kế hoạch giữ mã công việc và giờ công kế hoạch (bản chụp) của dòng kế hoạch đó.
+/// Dòng báo cáo tuần. Dòng kế hoạch tự đồng bộ sang báo cáo khi báo cáo mở (<c>WorkReportPlanSync</c>): cột (1)–(11) theo
+/// kế hoạch, chỉ nhập (12)–(18), không xóa, việc không làm thì hủy (kèm lý do). Việc phát sinh (PlanItemId null)
+/// thêm/sửa/xóa tự do.
 /// </summary>
 public class WorkReportItem : WorkItemBase<WorkReportItemWorker>
 {
     /// <summary>Dòng kế hoạch gốc; null = việc phát sinh (không có trong kế hoạch).</summary>
     public int? PlanItemId { get; set; }
 
-    /// <summary>(11) Giờ công kế hoạch chụp từ dòng kế hoạch; null với việc phát sinh.</summary>
+    /// <summary>(11) Giờ công kế hoạch: dòng từ kế hoạch = bản chụp của kế hoạch; việc phát sinh = người nhập tự điền.</summary>
     public decimal? PlannedMinutes { get; set; }
 
-    /// <summary>(12) Giờ công thực tế (phút); null = coi bằng kế hoạch.</summary>
+    /// <summary>(12) Giờ công thực tế (phút); null = chưa nhập, chưa tính giờ công.</summary>
     public decimal? ActualMinutes { get; set; }
+
+    /// <summary>Việc kế hoạch không thực hiện (đã hủy): không tính vào giờ công báo cáo.</summary>
+    public bool IsCancelled { get; set; }
+
+    /// <summary>Lý do hủy (bắt buộc khi hủy).</summary>
+    public string? CancelReason { get; set; }
+
+    /// <summary>Thời điểm hủy (giờ địa phương).</summary>
+    public DateTime? CancelledAt { get; set; }
+
+    /// <summary>Mã NV người hủy.</summary>
+    public string? CancelledBy { get; set; }
 
     /// <summary>(14) Kết quả thực hiện 0–100.</summary>
     public decimal? ResultPercent { get; set; }
@@ -37,10 +50,17 @@ public class WorkReportItemWorker : WorkItemWorkerBase
 
 // ===== Giá trị cố định =====
 
+/// <summary>
+/// (15) GPLV: 3 lựa chọn trên web / file mẫu (khớp Client WORK_PERMIT_OPTIONS). Cột lưu chữ (tối đa 20 ký tự) nên vẫn nhận
+/// chữ khác (dữ liệu cũ "Có" / "Không" giữ nguyên).
+/// </summary>
 public static class WorkPermitValues
 {
-    public const string Yes = "Có";
-    public const string No = "Không";
+    public const string Granted = "Có GPLV";
+    public const string NotRequired = "Không cần GPLV";
+    public const string Pending = "Chưa có GPLV";
 
-    public static readonly IReadOnlyCollection<string> All = [Yes, No];
+    public const int MaxLength = 20;
+
+    public static readonly IReadOnlyCollection<string> All = [Granted, NotRequired, Pending];
 }

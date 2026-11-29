@@ -205,12 +205,15 @@ public class WorkItemSupport(
         return new WorkItemLookups(categories, employees);
     }
 
-    /// <summary>Điền họ tên người sửa cuối (UpdatedBy là mã NV) cho dòng kế hoạch / báo cáo.</summary>
+    /// <summary>Điền họ tên người sửa cuối (UpdatedBy là mã NV) cho dòng kế hoạch / báo cáo, người hủy dòng báo cáo.</summary>
     public async Task FillUpdatedByNamesAsync(IEnumerable<WorkItemDtoBase> dtos, CancellationToken cancellationToken)
     {
         var list = dtos.ToList();
-        var names = await GetEmployeeNamesAsync(list.Select(x => x.UpdatedBy), cancellationToken);
+        var reports = list.OfType<WorkReportItemDto>().ToList();
+        var names = await GetEmployeeNamesAsync(
+            list.Select(x => x.UpdatedBy).Concat(reports.Select(x => x.CancelledBy)), cancellationToken);
         list.ForEach(x => x.UpdatedByName = x.UpdatedBy is { } code ? names.GetValueOrDefault(code) : null);
+        reports.ForEach(x => x.CancelledByName = x.CancelledBy is { } code ? names.GetValueOrDefault(code) : null);
     }
 
     /// <summary>Điền họ tên người sửa cuối cho vật tư.</summary>
@@ -322,29 +325,34 @@ public class WorkItemSupport(
         });
     }
 
-    /// <summary>GPLV: "Có" / "Không" / trống; nhận "co", "CÓ", "x", "Đã có GPLV", "ko", "chưa có"…</summary>
+    /// <summary>
+    /// GPLV: đưa cách viết tắt về 1 trong 3 lựa chọn (<see cref="WorkPermitValues"/>): "co", "x", "Đã có GPLV" → Có GPLV;
+    /// "chưa có…" → Chưa có GPLV; "không cần…", "kc" → Không cần GPLV. Chữ khác giữ nguyên như đã gõ (vd dữ liệu cũ
+    /// "Không"); trống → null. Luôn true (độ dài kiểm tra ở validator).
+    /// </summary>
     public static bool TryParseWorkPermit(string? raw, out string? value)
     {
-        value = null;
+        value = TextNormalizer.TrimToNull(raw);
         var key = TextNormalizer.ToKey(raw);
         if (key.Length == 0)
         {
             return true;
         }
 
-        if (key is "k" or "ko" or "no" or "n" or "-" || key.StartsWith("khong") || key.StartsWith("chua"))
+        if (key.StartsWith("chua"))
         {
-            value = WorkPermitValues.No;
-            return true;
+            value = WorkPermitValues.Pending;
+        }
+        else if (key is "kc" || key.StartsWith("khong can"))
+        {
+            value = WorkPermitValues.NotRequired;
+        }
+        else if (key is "c" or "co" or "x" or "yes" or "y" or "v" || key.StartsWith("co gplv") || key.StartsWith("da co"))
+        {
+            value = WorkPermitValues.Granted;
         }
 
-        if (key is "c" or "x" or "yes" or "y" or "v" || key.StartsWith("co") || key.StartsWith("da co"))
-        {
-            value = WorkPermitValues.Yes;
-            return true;
-        }
-
-        return false;
+        return true;
     }
 
     /// <summary>TT đánh lại trong từng nhóm đầu mục, theo thứ tự đầu mục rồi mã công việc.</summary>

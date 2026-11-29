@@ -11,7 +11,7 @@ import type { ColumnType } from "antd/es/table";
 import type { Dayjs } from "dayjs";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import dayjs from "@/shared/utils/dayjs";
-import { EMPTY_TEXT, formatDateTime, toIsoDate } from "@/shared/utils/format";
+import { EMPTY_TEXT, formatUtcDateTime, toIsoDate } from "@/shared/utils/format";
 import type { ConflictField } from "@/modules/workReports/utils/conflictFields";
 import { EquipmentInput } from "@/modules/workReports/components/EquipmentInput";
 import { WorkerSelect } from "@/modules/workReports/components/WorkerSelect";
@@ -210,7 +210,7 @@ export const lastEditText = (item: {
   updatedByName?: string | null;
 }) =>
   item.updatedAt
-    ? `Sửa lần cuối: ${item.updatedByName ?? item.updatedBy ?? "không rõ"} · ${formatDateTime(item.updatedAt)}`
+    ? `Sửa lần cuối: ${item.updatedByName ?? item.updatedBy ?? "không rõ"} · ${formatUtcDateTime(item.updatedAt)}`
     : undefined;
 
 /** Nhãn "Cả tổ" của dòng: cả đơn vị hoặc "Cả tổ Lò cao 1, 2, Cả tổ Lò cao 3, 4". */
@@ -625,6 +625,14 @@ interface CommonColumnContext<TRow> {
   editingWorkers?: WorkItemBase["workers"];
   /** Tổ "Cả tổ" đã lưu của dòng đang sửa (hiện đúng tên khi danh sách gợi ý chưa tải). */
   editingWholeGroups?: OrgUnitOption[];
+  /** Dòng đang sửa nhưng cột (1)–(10) chỉ xem (vd dòng báo cáo lấy từ kế hoạch). */
+  isLeadingLocked?: (row: TRow) => boolean;
+  /** Bọc giá trị ô khi xem (vd ô trống bấm để nhập ngay); không có = hiện giá trị. */
+  renderFillable?: (
+    row: TRow,
+    field: keyof RowFormValues,
+    display: ReactNode,
+  ) => ReactNode;
   onSave: () => void;
 }
 
@@ -645,12 +653,12 @@ export const isInvalidHcRange = (start: Dayjs, end: Dayjs) => {
 const HC_SUNDAY_MESSAGE =
   "Tổ HC: ngày kết thúc không được là Chủ nhật (làm Chủ nhật thì chọn riêng 1 ngày CN)";
 
-/** Ô đang sửa thì hiện control, không thì hiện giá trị. */
+/** Ô đang sửa thì hiện control, không thì hiện giá trị; locked = cột chỉ xem của dòng đang sửa. */
 const makeCell =
-  <TRow,>(ctx: CommonColumnContext<TRow>) =>
+  <TRow,>(ctx: CommonColumnContext<TRow>, locked?: (row: TRow) => boolean) =>
   (row: TRow, editor: ReactNode, display: () => ReactNode) => {
     if (ctx.isHeaderRow(row)) return null;
-    if (ctx.isEditingRow(row)) return editor;
+    if (ctx.isEditingRow(row) && !locked?.(row)) return editor;
     return display();
   };
 
@@ -659,7 +667,9 @@ export const commonLeadingColumns = <TRow,>(
   ctx: CommonColumnContext<TRow>,
 ): TableColumnsType<TRow> => {
   const { leaf, week } = ctx;
-  const cell = makeCell(ctx);
+  const cell = makeCell(ctx, ctx.isLeadingLocked);
+  const isEditable = (row: TRow) =>
+    ctx.isEditingRow(row) && !ctx.isLeadingLocked?.(row);
   return [
     // Không đặt align ở cột TT: ô gộp của dòng tiêu đề phải căn trái; số TT căn giữa bên trong
     leaf({
@@ -825,7 +835,7 @@ export const commonLeadingColumns = <TRow,>(
           width: 72,
           align: "center",
           render: (_, row) =>
-            ctx.isEditingRow(row) ? (
+            isEditable(row) ? (
               <Form.Item noStyle shouldUpdate>
                 {() =>
                   countWorkerValues(
@@ -858,7 +868,7 @@ export const commonLeadingColumns = <TRow,>(
             ),
         }),
         leaf({
-          title: headerTitle("KTV phụ trách", 10),
+          title: headerTitle("KS phụ trách", 10),
           key: "engineers",
           width: 160,
           align: "center",
@@ -868,7 +878,7 @@ export const commonLeadingColumns = <TRow,>(
               <Form.Item name="engineerIds" className="mb-0">
                 <Select
                   mode="multiple"
-                  aria-label="KTV phụ trách"
+                  aria-label="KS phụ trách"
                   placeholder="Người nhập"
                   className="w-full"
                   optionFilterProp="label"
@@ -920,7 +930,12 @@ export const commonTrailingColumns = <TRow,>(
               autoSize={{ minRows: 1, maxRows: 4 }}
             />
           </Form.Item>,
-          () => wrapText(ctx.itemOf(row)?.note),
+          () => {
+            const display = wrapText(ctx.itemOf(row)?.note);
+            return ctx.renderFillable
+              ? ctx.renderFillable(row, "note", display)
+              : display;
+          },
         ),
     }),
     leaf({

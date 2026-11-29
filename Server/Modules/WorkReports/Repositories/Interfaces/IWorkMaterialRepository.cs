@@ -27,4 +27,9 @@ public interface IWorkMaterialRepository<TMaterial> where TMaterial : WorkMateri
 
 public interface IWorkPlanMaterialRepository : IWorkMaterialRepository<WorkPlanMaterial>;
 
-public interface IWorkReportMaterialRepository : IWorkMaterialRepository<WorkReportMaterial>;
+public interface IWorkReportMaterialRepository : IWorkMaterialRepository<WorkReportMaterial>
+{
+    /// <summary>Có tracking: vật tư báo cáo chép từ vật tư kế hoạch của các form.</summary>
+    Task<IReadOnlyList<WorkReportMaterial>> FindPlanLinkedByFormIdsAsync(
+        IReadOnlyCollection<int> formIds, CancellationToken cancellationToken);
+}

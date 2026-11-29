@@ -9,13 +9,18 @@ using Server.Shared.Exceptions;
 
 namespace Server.Modules.WorkReports.Services;
 
-/// <summary>Kế hoạch tuần: thêm/sửa/xóa tự do trong hạn kế hoạch; quá hạn thì khóa, chỉ admin mở khóa.</summary>
+/// <summary>
+/// Kế hoạch tuần: thêm/sửa/xóa tự do trong hạn kế hoạch; quá hạn thì khóa, chỉ admin mở khóa.
+/// Báo cáo đang mở thì mỗi lần ghi đồng bộ ngay sang báo cáo (<see cref="WorkReportPlanSync"/>).
+/// </summary>
 public class WorkPlanService(
     IWorkPlanItemRepository itemRepository,
     IWorkPlanMaterialRepository materialRepository,
     IWeeklyFormRepository formRepository,
+    IWorkReportItemRepository reportItemRepository,
     IWeeklyFormService formService,
     WorkItemSupport support,
+    WorkReportPlanSync planSync,
     IWorkReportNotifier notifier,
     IUnitOfWork unitOfWork) : IWorkPlanService
 {
@@ -95,6 +100,7 @@ public class WorkPlanService(
         }, cancellationToken);
 
         await notifier.FormChangedAsync(context.Form, Phase);
+        await planSync.SyncAsync([context], cancellationToken);
         return await ToDtoAsync(item, cancellationToken);
     }
 
@@ -159,6 +165,7 @@ public class WorkPlanService(
         }
 
         await notifier.FormChangedAsync(context.Form, Phase);
+        await planSync.SyncAsync([context], cancellationToken);
         return await ToDtoAsync(item, cancellationToken);
     }
 
@@ -169,6 +176,15 @@ public class WorkPlanService(
         var context = await formService.GetContextAsync(item.WeeklyFormId, Phase, WorkItemAction.Delete, cancellationToken);
         await support.EnsureRowEngineerAsync(context, item.Engineers, WorkItemAction.Delete, cancellationToken);
 
+        // Dòng báo cáo đã nhập số liệu / đã hủy: không xóa kế hoạch (mất số liệu báo cáo)
+        if (await reportItemRepository.GetByPlanItemIdAsync(id, cancellationToken) is { } report
+            && WorkReportPlanSync.HasReportData(report))
+        {
+            throw new BusinessException(
+                $"Dòng kế hoạch {item.Code} đã có số liệu báo cáo ({report.Code}), không xóa được. "
+                + "Việc không thực hiện thì bấm Hủy ở báo cáo.");
+        }
+
         foreach (var material in await materialRepository.FindByItemIdsAsync([id], cancellationToken))
         {
             materialRepository.Remove(material);
@@ -177,6 +193,7 @@ public class WorkPlanService(
         itemRepository.Remove(item);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await notifier.FormChangedAsync(context.Form, Phase);
+        await planSync.SyncAsync([context], cancellationToken);
     }
 
     private static void Normalize(PlanItemRequest request)

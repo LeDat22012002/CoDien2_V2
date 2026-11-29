@@ -1,5 +1,5 @@
 import { Alert, Button, Modal, Table, Typography } from "antd";
-import { formatDateTime } from "@/shared/utils/format";
+import { formatUtcDateTime } from "@/shared/utils/format";
 import type { ConflictField } from "@/modules/workReports/utils/conflictFields";
 
 interface ConflictResolveModalProps {
@@ -66,7 +66,7 @@ export const ConflictResolveModal = ({
       message={
         <>
           {updatedByName ? <b>{updatedByName}</b> : "Người khác"} đã lưu
-          {updatedAt ? ` lúc ${formatDateTime(updatedAt)}` : ""} trong lúc bạn
+          {updatedAt ? ` lúc ${formatUtcDateTime(updatedAt)}` : ""} trong lúc bạn
           đang sửa. Dữ liệu bạn vừa nhập vẫn còn.
         </>
       }

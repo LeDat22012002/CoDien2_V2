@@ -108,9 +108,11 @@ public class WorkReportItemConfiguration : IEntityTypeConfiguration<WorkReportIt
         builder.Property(x => x.WorkPermit).HasMaxLength(20);
         builder.Property(x => x.FiveS).HasMaxLength(255);
         builder.Property(x => x.Explanation).HasMaxLength(1000);
+        builder.Property(x => x.CancelReason).HasMaxLength(500);
+        builder.Property(x => x.CancelledBy).HasMaxLength(50);
 
-        // Không khai báo FK tới WorkPlanItem: dòng kế hoạch xóa (mềm) thì dòng báo cáo vẫn giữ, chỉ để đối chiếu gợi ý.
-        // Unique: 1 dòng kế hoạch chỉ đưa vào báo cáo 1 lần (dòng báo cáo đã xóa thì đưa lại được)
+        // Không khai báo FK tới WorkPlanItem: dòng báo cáo tự đồng bộ theo kế hoạch (WorkReportPlanSync).
+        // Unique: 1 dòng kế hoạch chỉ có 1 dòng báo cáo (chưa xóa)
         builder.HasIndex(x => x.PlanItemId)
             .IsUnique()
             .HasFilter("[IsDeleted] = 0 AND [PlanItemId] IS NOT NULL");

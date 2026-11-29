@@ -20,6 +20,8 @@
 | GĐ 5 – Màn hình xưởng & nhà máy, dashboard | ⬜ Chưa làm | |
 | FE (Client) GĐ 1–2 | 🔵 Xong code, chờ xác nhận | Module `Client/src/modules/workReports`; lưới bằng AntD Table (không thêm thư viện). Mục 15 |
 | Tách kế hoạch / báo cáo, quyền thêm/sửa/xóa, mở khóa (16/11) | 🔵 Xong code BE + FE, chờ xác nhận | Migration `SplitWorkPlanReport` (chưa chạy lên DB). Mục 16 |
+| Kế hoạch tự đồng bộ sang báo cáo, hủy công việc (29/11) | 🔵 Xong code BE + FE, chờ xác nhận | Migration `AddWorkReportItemCancel` (chưa chạy lên DB). Mục 26 |
+| Nhập Excel (29/11) | 🔵 Xong code BE + FE, chờ xác nhận | Không migration. Chưa thử trên DB / trình duyệt. Mục 27 |
 
 Ký hiệu: ⬜ chưa làm · 🟡 đang làm · 🔵 xong, chờ xác nhận · ✅ đã xác nhận.
 
@@ -115,7 +117,7 @@ Sáng thứ 2 tuần N trước 11:00: kế hoạch tuần N **và** báo cáo t
 | (12) | Giờ công theo thực tế (phút) | ẩn | **nhập** (mặc định = KH; dòng phát sinh bắt buộc) |
 | (13) | Chênh lệch | ẩn | tự tính = Thực tế − Kế hoạch |
 | (14) | Kết quả thực hiện (%) | ẩn | nhập 0–100, hiển thị "100%" |
-| (15) | GPLV | ẩn | dropdown **Có / Không / trống** |
+| (15) | GPLV | ẩn | dropdown **Có GPLV / Không cần GPLV / Chưa có GPLV / trống** (29/11; gõ tắt "co", "chưa có", "không cần" tự đổi; chữ khác giữ nguyên, ≤ 20 ký tự) |
 | (16) | 5S | ẩn | ô chữ, gợi ý "Đã dọn dẹp vệ sinh 5S" (**không dùng số** như LG) |
 | (17) | Diễn giải | ẩn | nhập |
 | (18) | Ghi chú | nhập | nhập |
@@ -657,6 +659,52 @@ Người dùng chốt làm A + B + C + D (bỏ E "cảnh báo trùng việc", đ
 - API công khai mới: `GET /api/work-reports/public/daily/report?date=`, `daily/plan?date=`, `dashboard?weekId=` (`WorkReportDashboardService`, dùng lại lưới từng xưởng rồi lọc / cộng dồn).
 - Chưa tự làm mới tức thì ở 2 phần mới (bấm Tải lại).
 
+## 26. Kế hoạch tự đồng bộ sang báo cáo, hủy công việc (29/11/2026)
+
+Người dùng chốt 29/11/2026 (thay cơ chế "gợi ý + Đưa vào" ở mục 16):
+- **Tự đồng bộ**: khi báo cáo **đang mở** (từ 00:00 T2 của tuần tới hạn / mở khóa), mỗi dòng kế hoạch tự có 1 dòng báo cáo (`PlanItemId`), kèm vật tư kế hoạch. Đồng bộ khi mở lưới / Tổng hợp báo cáo và ngay sau mỗi lần thêm/sửa/xóa dòng hoặc vật tư kế hoạch (`WorkReportPlanSync`). Sửa kế hoạch (khi được mở khóa) → cột (3)–(11) của dòng báo cáo cập nhật theo; phần nhập ở báo cáo giữ nguyên. Báo cáo đã khóa thì không đồng bộ. Bỏ gợi ý, nút "Đưa vào", API `items/from-plan`.
+- **Dòng từ kế hoạch**: chỉ nhập (12) Thực tế, (14) Kết quả, (15) GPLV, (16) 5S, (17) Diễn giải, (18) Ghi chú; (1)–(11) chỉ xem (Server bỏ qua giá trị gửi lên). **Không xóa** (400).
+  - UI: dòng **chưa nhập** phần thực hiện (12)(14)–(17) không có nút bút; các ô (12)(14)–(18) hiện ô "Nhập" viền đứt, bấm (hoặc Enter) → dòng vào chế độ sửa, focus đúng ô đó, cột Thao tác hiện Lưu / Hủy sửa. Đã lưu số liệu rồi mới hiện nút bút để sửa (double-click dòng vẫn sửa được). Ghi chú chép từ kế hoạch không tính là "đã nhập".
+- **Việc phát sinh**: thêm / sửa / xóa mọi cột như cũ; dòng **nền cam nhạt** (`UNPLANNED_ROW_CLASS`), không có nhãn ở cột Mã CV (rê chuột mã thấy "Việc phát sinh").
+- **Hủy**: dòng từ kế hoạch không thực hiện → nút Hủy, **lý do bắt buộc** (≤ 500 ký tự); bỏ hủy được khi báo cáo mở. Dòng đã hủy: **nền đỏ nhạt** (`CANCELLED_ROW_CLASS`), chữ nhạt gạch ngang; ô TT hiện số thứ tự kèm chữ **H** (đỏ), rê chuột vào H hiện người hủy, thời điểm, lý do; ô Mã CV không ghi nhãn. Không sửa được tới khi bỏ hủy. Quyền hủy = quyền sửa dòng (KTV phụ trách dòng / quản lý). API `POST /api/work-reports/report/items/{id}/cancel` `{ reason, rowVersion }`, `POST …/items/{id}/restore` `{ rowVersion }` (409 khi lệch rowVersion).
+- **Giờ công**: (12) **chưa nhập = chưa tính** (bỏ quy tắc "trống = bằng KH"), áp dụng mọi dòng; (13) Chênh lệch trống khi chưa nhập. Dòng đã hủy **không tính** ở báo cáo: tổng phút tổ/kíp, Tổng hợp (giờ, số dòng, số mã vật tư), dashboard / Hôm nay (giờ TT, số việc, vật tư thực tế), xuất Excel (ô (12) trống, gạch ngang, Diễn giải "Đã hủy: lý do"). **Giờ KH ở dashboard vẫn lấy theo kế hoạch** (gồm việc đã hủy) nên % thực hiện phản ánh việc không làm.
+- **Xóa kế hoạch**: dòng báo cáo tương ứng đã có số liệu (thực tế, kết quả, GPLV, 5S, diễn giải) hoặc đã hủy → chặn xóa (400, hướng dẫn hủy ở báo cáo); chưa có số liệu → xóa cả dòng báo cáo. Dữ liệu cũ (kế hoạch đã xóa nhưng dòng báo cáo có số liệu) → dòng báo cáo thành việc phát sinh.
+- Vật tư kế hoạch: chép vật tư còn thiếu, cập nhật SL KH; vật tư kế hoạch bị xóa → bỏ vật tư báo cáo (đã nhập SL thực tế → thành vật tư phát sinh).
+- Dữ liệu: `WorkReportItem.IsCancelled`, `CancelReason` (500), `CancelledAt`, `CancelledBy` (mã NV) — migration `AddWorkReportItemCancel`. DTO dòng báo cáo thêm `isCancelled`, `cancelReason`, `cancelledAt`, `cancelledBy`, `cancelledByName`; `diffMinutes` nullable; form báo cáo bỏ `suggestions`.
+- Code: `Services/WorkReportPlanSync.cs` (scoped; SemaphoreSlim tuần tự hóa trong 1 tiến trình, lỗi lưu chỉ ghi log), `WorkReportService` (Update / Cancel / Restore / Delete), `WorkPlanService` + `WorkPlanMaterialService` (gọi đồng bộ sau khi ghi), `WorkItemMapper.EffectiveActualMinutes` / `IsCounted`. Client: `ReportGridTable` (khóa cột qua `isLeadingLocked` của `sheetGridShared`), `CancelReportItemModal`, `useCancelReportItem`.
+- Chưa bàn: file mẫu nhập Excel (bỏ phần gợi ý, gửi danh sách rỗng).
+
+## 27. Nhập Excel kế hoạch / báo cáo (29/11/2026)
+
+Người dùng chốt "làm theo đề xuất" (29/11/2026):
+1. **Chỉ nhận file mẫu** tải từ web (không nhận file Excel cũ của xưởng).
+2. **Ô trống giữ nguyên giá trị web** (muốn xóa giá trị thì sửa trên web). Không xóa dòng nào trên web.
+3. **Hủy qua Excel**: cột (19) "Lý do hủy" (báo cáo, chỉ dòng lấy từ kế hoạch): ghi lý do = hủy. Xóa lý do không bỏ hủy (bỏ hủy trên web).
+4. **Lưu dòng hợp lệ**: dòng lỗi phải sửa ở màn xem trước hoặc tích "Bỏ qua"; phần lưu nằm trong 1 transaction (lỗi giữa chừng → không lưu gì).
+5. **Xung đột** (dòng / vật tư bị sửa trên web sau khi tải file, rowVersion lệch): mặc định **giữ bản web**, tích "Ghi đè bản web" từng dòng để lưu bản trong file.
+6. **KTV phụ trách dòng**: kỹ sư nhập file có dòng của KTV khác → dòng đó **bỏ qua** (ghi lý do); quản đốc / đội trưởng / admin không giới hạn.
+
+**Luồng**: Nút "Nhập Excel" → (1) Tải file mẫu → (2) tải file đã điền lên (`POST /api/work-reports/import/preview`, multipart `file`, `workshopId`, `weekId`, `phase`; Server đọc + kiểm tra, **không ghi DB**) → (3) màn xem trước: mỗi tổ/kíp 1 tab + tab Vật tư; trạng thái từng dòng **Mới / Sửa / Không đổi / Lỗi / Xung đột / Bỏ qua**; ô khác web nền xanh (rê chuột: giá trị web), ô lỗi viền đỏ + lời nhắn, ô chỉ xem chữ xám; lọc "Thay đổi / lỗi" | "Tất cả"; sửa ô → **Kiểm tra lại** (`POST /import/validate`, JSON) → (4) **Lưu** (`POST /import/commit`, JSON; Server kiểm tra lại từ đầu rồi ghi). Quyền `work-reports.import` + quyền thêm/sửa từng tổ/kíp như trên lưới.
+
+**File mẫu (phiên bản 2)**: bỏ dòng gợi ý KH; báo cáo: dòng lấy từ kế hoạch tô xám (3)(4)(5)(6)(7)(9)(11), dòng đã hủy nền đỏ nhạt, thêm cột (19) Lý do hủy (dòng mới / việc phát sinh xám); (13) Chênh lệch trống khi chưa nhập thực tế / đã hủy; Tổng hợp cộng (12) bỏ dòng có lý do hủy; hướng dẫn theo luật mới. File phiên bản 1 bị từ chối ("hãy tải file mẫu mới").
+
+**Đọc file** (`WorkReportImportReader`): kiểm tra `_META` (loại file, phiên bản, xưởng / tuần / giai đoạn phải khớp đang chọn), sheet tổ/kíp theo `_META` (đổi tên / xóa sheet → từ chối), cột ẩn ID + rowVersion. Bỏ qua dòng nhóm và dòng không có ID, Hạng mục, Ngày. Vật tư thuộc tổ/kíp theo dòng tên tổ/kíp phía trên. Ô công thức lấy giá trị Excel đã tính; ô ngày → dd/MM/yyyy; ô % (0,9) → 90. Tối đa 5.000 dòng, file ≤ 10 MB.
+
+**Kiểm tra từng dòng** (`WorkReportImportService`, `WorkReportImportParser`):
+- Dòng có ID: so từng ô với web (ô trống bỏ qua; so theo kiểu: số, ngày, %, GPLV, danh sách tên); không khác → Không đổi. Ô chỉ xem: mã CV của mọi dòng có sẵn; (3)–(11) của dòng báo cáo lấy từ kế hoạch; vật tư lấy từ kế hoạch chỉ nhận SL thực tế + ghi chú. Giá trị lưu = bản web đè các ô khác web.
+- Dòng mới: kế hoạch → dòng kế hoạch; báo cáo → việc phát sinh (bắt buộc (11)). Mã (4) để trống hoặc **mã tạm** (vd M1, không trùng mã web / mã tạm khác cùng tổ/kíp) để vật tư gắn vào.
+- Đọc ô: ngày "18/11/2026", "18/11", khoảng "16/11 – 18/11/2026" ("-" có khoảng trắng, "đến"); phút số / "30p" / "8h" (= số người × 8 × 60); % "100%", "100", "0,95"; người thực hiện tách `, ; +`, khớp mã NV hoặc họ tên duy nhất trong tổ/kíp, không khớp → tên tự do (cảnh báo vàng), "Cả tổ" / "Cả tổ Lò cao 1, 2"; đầu mục theo mã (không dấu, không phân biệt hoa thường); mục đích vật tư theo mã.
+- **(10) KTV phụ trách** (sửa 29/11): đọc theo file — họ tên cách dấu phẩy, khớp kỹ sư được phân công tổ/kíp / người nhập / KTV đang có trên dòng (không dấu); tên khác → Lỗi (kèm danh sách chọn được); ô trống = người nhập (dòng mới) hoặc giữ web (dòng có sẵn). Dòng báo cáo lấy từ kế hoạch: KTV theo kế hoạch (chỉ xem). Màn xem trước: ô chọn nhiều KTV (lựa chọn `forms[].engineers`). File mẫu: cột (10) không còn xám, HD thêm cách ghi.
+- Kiểm tra cuối dùng chung validator của lưới (`WorkItemRequestValidator`, `WorkMaterialRequestValidator`).
+- **Màn xem trước (sửa 29/11)**: cột Hàng ghim trái; cột **Trạng thái ghim phải, cuối dòng**: dấu tích xanh (Mới / Sửa / Không đổi), X đỏ (Lỗi), ! cam (Xung đột), – xám (Bỏ qua), chỉ biểu tượng (không chữ), rê chuột xem lý do / lỗi / cảnh báo; **dòng mới**: nút xóa (thùng rác, xác nhận) bỏ dòng khỏi lần nhập; **dòng có sẵn**: ô **Bỏ qua** = không lưu dòng đó; dòng xung đột có ô **Ghi đè**. **Tự kiểm tra lại** 600ms sau khi ngừng sửa ô / tích / xóa (bỏ nút Kiểm tra lại; kết quả của lần sửa cũ bị bỏ nếu đã gõ tiếp), hiện "Đang kiểm tra lại…". Cột (8) Số người tự tính; (9) chọn như trên lưới: "Cả tổ (n người)" / "Cả tổ" từng tổ gợi ý, nhân viên tổ/kíp, gõ tên khác = tên tự do ("Cả tổ" và người lẻ loại trừ nhau); (10) chọn nhiều trong kỹ sư được phân công + người nhập. Server trả `forms[].engineers`, `forms[].members`.
+- **Lưu** gọi đúng `WorkPlanService` / `WorkReportService` / dịch vụ vật tư (Create / Update / Cancel) trong 1 transaction → cùng quyền, khóa, cấp mã, đồng bộ kế hoạch → báo cáo; xong báo SignalR 1 lần mỗi tổ/kíp. Lỗi → "Không lưu được – sheet hàng n: …", không dòng nào được lưu.
+
+**Code**: Server `DTOs/WorkReportImportDto.cs`, `Services/WorkReportImportReader.cs`, `WorkReportImportParser.cs`, `WorkReportImportService.cs`, `WorkReportExcelTemplate.cs` (phiên bản 2), `Controllers/WorkReportImportController.cs`. Client `components/ImportExcelButton.tsx`, `components/import/ImportPreviewModal.tsx`, API `previewWorkReportImport` / `validateWorkReportImport` / `commitWorkReportImport`, hook `usePreviewWorkReportImport` / `useValidateWorkReportImport` / `useCommitWorkReportImport`. Không có migration.
+
+**Đã thử**: dựng file mẫu (dữ liệu giả) → sửa như người dùng (dòng mới mã tạm, khoảng ngày, "2h", lý do hủy, vật tư gắn mã tạm) → đọc lại đúng ở cả kế hoạch và báo cáo. **Chưa thử** trên DB thật / trình duyệt.
+
+**Test đề xuất**: (a) tải mẫu → nhập lại không sửa → mọi dòng "Không đổi", nút Lưu tắt; (b) thêm 2 dòng mới + vật tư mã tạm → Lưu → mã chính thức, vật tư gắn đúng; (c) báo cáo: điền thực tế dòng KH, sửa hạng mục dòng KH (cảnh báo bỏ qua), ghi lý do hủy → dòng hủy; (d) sửa 1 dòng trên web sau khi tải file → Xung đột, thử Ghi đè; (e) kỹ sư sửa dòng KTV khác → Bỏ qua; (f) đổi tên sheet / file mẫu cũ / khác tuần → từ chối; (g) ngày ngoài tuần, đầu mục sai → Lỗi, sửa ở màn xem trước → Kiểm tra lại.
+
 ## 14. Nhật ký thay đổi
 
 | Ngày | Nội dung |
@@ -683,3 +731,6 @@ Người dùng chốt làm A + B + C + D (bỏ E "cảnh báo trùng việc", đ
 | 18/11/2026 | **Tổ theo kíp** (mục 23): nhóm Kỹ sư theo ca (SHIFT) không thành sheet; tổ con Kíp A/B/C giờ KIP, gợi ý kỹ sư theo ca; script `FixShiftCrewUnits.sql`. |
 | 18/11/2026 | **Tổ gợi ý người thực hiện** (mục 24): đơn vị tự đặt chọn tổ gợi ý (`MemberOrgUnitIds`); ô người thực hiện chia theo tổ, "Cả tổ" riêng từng tổ (`WholeGroups`). Migration `AddWorkReportUnitMemberOrgUnits`, `AddWorkItemWholeGroups`. |
 | 18/11/2026 | **Trang công khai** (mục 25): phần Hôm nay (báo cáo hôm nay, kế hoạch ngày mai), Phân tích (giờ công KH/TT, %, phút theo đầu mục, vật tư; báo cáo tuần + kế hoạch tuần tới), Chi tiết tuần; xưởng công khai chọn trong Cài đặt (migration `AddWorkReportPublicWorkshops`). |
+| 29/11/2026 | **Kế hoạch tự đồng bộ sang báo cáo, hủy công việc** (mục 26): bỏ gợi ý / Đưa vào; dòng từ kế hoạch chỉ nhập (12)–(18), không xóa, Hủy kèm lý do (không tính giờ công); nhãn Phát sinh; giờ thực tế chưa nhập không tính; chặn xóa kế hoạch đã có số liệu báo cáo. Migration `AddWorkReportItemCancel`. |
+| 29/11/2026 | **Nhập Excel** (mục 27): file mẫu phiên bản 2 (bỏ gợi ý KH, cột (19) Lý do hủy); tải lên → xem trước (không ghi DB, sửa trực tiếp, kiểm tra lại) → lưu 1 transaction qua service của lưới; ô trống giữ web, không xóa, xung đột giữ web / ghi đè, bỏ qua dòng KTV khác. |
+| 29/11/2026 | **GPLV 3 lựa chọn**: lưu đúng "Có GPLV" / "Không cần GPLV" / "Chưa có GPLV" (trước Server đổi hết về "Có" / "Không"); `WorkPermitValues`, `TryParseWorkPermit` chỉ chuẩn hóa cách viết tắt, validator giới hạn 20 ký tự; file mẫu dropdown 3 lựa chọn. Dữ liệu cũ "Có" / "Không" giữ nguyên. |

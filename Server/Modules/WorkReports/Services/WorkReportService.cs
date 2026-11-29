@@ -6,54 +6,48 @@ using Server.Modules.WorkReports.Repositories.Interfaces;
 using Server.Modules.WorkReports.Services.Interfaces;
 using Server.Modules.WorkReports.Validators;
 using Server.Shared.Exceptions;
+using Server.Shared.Services;
 
 namespace Server.Modules.WorkReports.Services;
 
 /// <summary>
-/// Báo cáo tuần: thêm/sửa/xóa tự do trong từng đầu mục khi báo cáo đang mở; lưu xong là trang xem thấy ngay.
-/// Dòng kế hoạch chưa đưa vào báo cáo là gợi ý, chỉ trả cho người đang thêm được dòng báo cáo của tổ/kíp.
+/// Báo cáo tuần. Dòng kế hoạch tự đồng bộ sang báo cáo khi báo cáo mở (<see cref="WorkReportPlanSync"/>): chỉ nhập
+/// (12)–(18), không xóa, việc không làm thì hủy kèm lý do (không tính giờ công). Việc phát sinh thêm/sửa/xóa tự do.
+/// Giờ công thực tế chưa nhập chưa được tính.
 /// </summary>
 public class WorkReportService(
     IWorkReportItemRepository itemRepository,
     IWorkPlanItemRepository planItemRepository,
     IWorkReportMaterialRepository materialRepository,
-    IWorkPlanMaterialRepository planMaterialRepository,
     IWeeklyFormRepository formRepository,
     IWeeklyFormService formService,
     WorkItemSupport support,
+    WorkReportPlanSync planSync,
     IWorkReportNotifier notifier,
+    ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork) : IWorkReportService
 {
     private const string Phase = WorkReportPhases.Report;
     private const string NotFoundMessage = "Không tìm thấy dòng báo cáo (có thể đã bị xóa).";
     private const string ConflictMessage =
         "Dòng báo cáo vừa được người khác sửa. Hãy xem bản mới nhất rồi chọn giữ bản nào.";
-    private const int MaxAcceptItems = 1000;
 
     public Task<WorkGridDto<WeeklyReportFormDto>> GetGridAsync(
         WorkReportGridRequest request, CancellationToken cancellationToken) =>
         formService.BuildGridAsync<WeeklyReportFormDto>(request, Phase, async contexts =>
         {
+            await planSync.SyncAsync(contexts, cancellationToken);
+
             var items = await itemRepository.GetByFormIdsAsync(
                 contexts.Select(x => x.Form.Id).ToList(), cancellationToken);
 
-            // Gợi ý từ kế hoạch: chỉ cho form người gọi đang thêm được dòng báo cáo
-            var suggestFormIds = contexts.Where(x => x.CanCreateNow).Select(x => x.Form.Id).ToList();
-            var acceptedPlanIds = items.Where(x => x.PlanItemId is not null).Select(x => x.PlanItemId!.Value).ToHashSet();
-            var suggestions = (await planItemRepository.GetByFormIdsAsync(suggestFormIds, cancellationToken))
-                .Where(x => !acceptedPlanIds.Contains(x.Id))
-                .ToList();
-
-            // Mã KH của dòng đưa từ kế hoạch (mã báo cáo đánh riêng; rê chuột mã để đối chiếu)
-            var planCodes = (await planItemRepository.GetByIdsAsync(acceptedPlanIds, cancellationToken))
+            // Mã KH của dòng từ kế hoạch (mã báo cáo đánh riêng; rê chuột mã để đối chiếu)
+            var planIds = items.Where(x => x.PlanItemId is not null).Select(x => x.PlanItemId!.Value).ToHashSet();
+            var planCodes = (await planItemRepository.GetByIdsAsync(planIds, cancellationToken))
                 .ToDictionary(x => x.Id, x => x.Code);
 
-            var lookups = await support.LoadLookupsAsync(
-                items.SelectMany(x => (IEnumerable<WorkItemWorkerBase>)x.Workers)
-                    .Concat(suggestions.SelectMany(x => x.Workers)),
-                cancellationToken);
+            var lookups = await support.LoadLookupsAsync(items.SelectMany(x => x.Workers), cancellationToken);
             var itemsByForm = items.ToLookup(x => x.WeeklyFormId);
-            var suggestionsByForm = suggestions.ToLookup(x => x.WeeklyFormId);
 
             IReadOnlyList<WeeklyReportFormDto> forms = contexts.Select(context =>
             {
@@ -66,37 +60,47 @@ public class WorkReportService(
                         return itemDto;
                     })
                     .ToList();
+                var counted = formItems.Where(x => !x.IsCancelled).ToList();
                 var dto = WeeklyFormService.ToFormDto<WeeklyReportFormDto>(
                     context,
                     formItems.Count,
-                    formItems.Sum(x => x.PlannedMinutes ?? 0),
-                    formItems.Sum(x => x.EffectiveActualMinutes));
+                    counted.Sum(x => x.PlannedMinutes ?? 0),
+                    counted.Sum(x => x.EffectiveActualMinutes));
                 dto.Items = formItems;
-                dto.Suggestions = WorkItemSupport.OrderForGrid<WorkPlanItem, WorkPlanItemWorker>(
-                        suggestionsByForm[context.Form.Id], lookups.Categories)
-                    .Select(x => WorkItemMapper.ToDto(x.Item, lookups.Categories, lookups.Employees))
-                    .ToList();
                 return dto;
             }).ToList();
 
             await support.FillUpdatedByNamesAsync(forms.SelectMany(x => x.Items), cancellationToken);
-            IReadOnlySet<int> usedCategoryIds = items.Select(x => x.WorkCategoryId)
-                .Concat(suggestions.Select(x => x.WorkCategoryId))
-                .ToHashSet();
+            IReadOnlySet<int> usedCategoryIds = items.Select(x => x.WorkCategoryId).ToHashSet();
             return (forms, usedCategoryIds);
         }, cancellationToken);
 
-    public Task<WorkReportSummaryDto> GetSummaryAsync(WorkReportGridRequest request, CancellationToken cancellationToken) =>
-        formService.BuildSummaryAsync(
+    public async Task<WorkReportSummaryDto> GetSummaryAsync(WorkReportGridRequest request, CancellationToken cancellationToken)
+    {
+        await planSync.SyncAsync(
+            await formService.GetVisibleFormsAsync(request.WorkshopId, request.WeekId, Phase, request.UnitId, cancellationToken),
+            cancellationToken);
+
+        // Dòng đã hủy không tính (cả giờ công, số dòng, vật tư)
+        var cancelledIds = new HashSet<int>();
+        return await formService.BuildSummaryAsync(
             request,
             Phase,
-            async formIds => (await itemRepository.GetByFormIdsAsync(formIds, cancellationToken))
-                .Select(x => new SummaryEntry(x.WeeklyFormId, x.WorkCategoryId, WorkItemMapper.EffectiveActualMinutes(x)))
-                .ToList(),
+            async formIds =>
+            {
+                var items = await itemRepository.GetByFormIdsAsync(formIds, cancellationToken);
+                cancelledIds.UnionWith(items.Where(x => x.IsCancelled).Select(x => x.Id));
+                return items
+                    .Where(WorkItemMapper.IsCounted)
+                    .Select(x => new SummaryEntry(x.WeeklyFormId, x.WorkCategoryId, WorkItemMapper.EffectiveActualMinutes(x)))
+                    .ToList();
+            },
             async formIds => (await materialRepository.GetByFormIdsAsync(formIds, cancellationToken))
+                .Where(x => !cancelledIds.Contains(x.WorkReportItemId))
                 .Select(x => new SummaryMaterial(x.WeeklyFormId, x.MaterialCode, x.MaterialName))
                 .ToList(),
             cancellationToken);
+    }
 
     public async Task<WorkReportItemDto> CreateAsync(int formId, ReportItemRequest request, CancellationToken cancellationToken)
     {
@@ -117,7 +121,9 @@ public class WorkReportService(
             SortOrder = request.SortOrder
                         ?? await itemRepository.GetMaxSortOrderAsync(formId, cancellationToken) + WorkItemSupport.SortOrderStep,
         };
-        ApplyFields(item, request, equipment, workers);
+        WorkItemSupport.ApplyCommonFields(item, request, equipment, workers, () => new WorkReportItemWorker());
+        item.PlannedMinutes = request.PlannedMinutes;
+        ApplyResultFields(item, request);
         item.Engineers = engineers;
         item.WholeGroups = wholeGroups;
 
@@ -133,179 +139,133 @@ public class WorkReportService(
         return await ToDtoAsync(item, cancellationToken);
     }
 
-    public async Task<IReadOnlyList<WorkReportItemDto>> AcceptPlanItemsAsync(
-        int formId, AcceptPlanItemsRequest request, CancellationToken cancellationToken)
+    public async Task<WorkReportItemDto> UpdateAsync(int id, UpdateReportItemRequest request, CancellationToken cancellationToken)
     {
-        var context = await formService.GetContextAsync(formId, Phase, WorkItemAction.Create, cancellationToken);
-
-        var ids = (request.PlanItemIds ?? []).Where(x => x > 0).Distinct().ToList();
-        if (ids.Count == 0 || ids.Count > MaxAcceptItems)
+        var (item, context) = await LoadForChangeAsync(id, request.RowVersion, cancellationToken);
+        if (item.IsCancelled)
         {
-            throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
-            {
-                ["planItemIds"] = [$"Chọn từ 1 đến {MaxAcceptItems} dòng kế hoạch."],
-            });
+            throw new BusinessException("Dòng này đã hủy. Bỏ hủy trước khi nhập số liệu.");
         }
 
-        var planItems = await planItemRepository.GetByIdsAsync(ids, cancellationToken);
-        if (planItems.Count != ids.Count || planItems.Any(x => x.WeeklyFormId != formId))
+        Normalize(request);
+        var isUnplanned = item.PlanItemId is null;
+        WorkCategory? newCategory = null;
+        if (isUnplanned)
         {
-            throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
+            WorkItemRequestValidator.ValidateReport(request, context.Week, context.Form.LaborType, isUnplanned: true);
+            if (request.WorkCategoryId != item.WorkCategoryId)
             {
-                ["planItemIds"] = ["Có dòng kế hoạch không thuộc tổ/kíp này hoặc đã bị xóa. Hãy tải lại bảng."],
-            });
-        }
-
-        var accepted = await itemRepository.GetAcceptedPlanItemIdsAsync(formId, cancellationToken);
-        var categories = (await support.LoadLookupsAsync([], cancellationToken)).Categories;
-        // Cấp mã báo cáo theo thứ tự đầu mục, trong đầu mục theo mã kế hoạch
-        var toAccept = planItems
-            .Where(x => !accepted.Contains(x.Id))
-            .OrderBy(x => categories.GetValueOrDefault(x.WorkCategoryId)?.SortOrder ?? int.MaxValue)
-            .ThenBy(x => x.WorkCategoryId)
-            .ThenBy(x => x.CodeSeq).ThenBy(x => x.Id)
-            .ToList();
-        if (toAccept.Count == 0)
-        {
-            throw new BusinessException("Các dòng kế hoạch đã chọn đều đã có trong báo cáo.");
-        }
-
-        var planMaterials = (await planMaterialRepository.FindByItemIdsAsync(
-                toAccept.Select(x => x.Id).ToList(), cancellationToken))
-            .ToLookup(x => x.WorkPlanItemId);
-
-        var created = new List<WorkReportItem>();
-        foreach (var plan in toAccept)
-        {
-            var item = new WorkReportItem
-            {
-                WeeklyFormId = formId,
-                WorkCategoryId = plan.WorkCategoryId,
-                PlanItemId = plan.Id,
-                // Mã: cấp mã báo cáo mới bên dưới (kế hoạch và báo cáo đánh mã riêng); mã KH xem qua PlanCode
-                EquipmentId = plan.EquipmentId,
-                EquipmentCode = plan.EquipmentCode,
-                EquipmentName = plan.EquipmentName,
-                Description = plan.Description,
-                StartDate = plan.StartDate,
-                EndDate = plan.EndDate,
-                Note = plan.Note,
-                IsWholeUnit = plan.IsWholeUnit,
-                WholeGroups = plan.WholeGroups
-                    .Select(x => new WorkItemGroup { OrgUnitId = x.OrgUnitId, Name = x.Name })
-                    .ToList(),
-                // KTV phụ trách: chép của dòng kế hoạch (người dùng chốt); dòng KH cũ chưa có thì để trống
-                Engineers = plan.Engineers
-                    .Select(x => new WorkItemEngineer { EmployeeId = x.EmployeeId, FullName = x.FullName })
-                    .ToList(),
-                PlannedMinutes = plan.PlannedMinutes,
-                SortOrder = plan.SortOrder,
-                Workers = plan.Workers
-                    .OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
-                    .Select(x => new WorkReportItemWorker
-                    {
-                        EmployeeId = x.EmployeeId,
-                        DisplayName = x.DisplayName,
-                        SortOrder = x.SortOrder,
-                    })
-                    .ToList(),
-            };
-            itemRepository.Add(item);
-            created.Add(item);
-
-            foreach (var material in planMaterials[plan.Id])
-            {
-                materialRepository.Add(new WorkReportMaterial
-                {
-                    WeeklyFormId = formId,
-                    WorkReportItem = item,
-                    PlanMaterialId = material.Id,
-                    PlannedQuantity = material.Quantity,
-                    MaterialCode = material.MaterialCode,
-                    MaterialName = material.MaterialName,
-                    Uom = material.Uom,
-                    UsageDate = material.UsageDate,
-                    MaterialPurposeId = material.MaterialPurposeId,
-                    Note = material.Note,
-                });
+                newCategory = await support.GetUsableCategoryAsync(
+                    request.WorkCategoryId, context.Form.WorkshopId, cancellationToken);
             }
+
+            var workers = await support.BuildWorkersAsync(request, context.Form, cancellationToken);
+            var wholeGroups = await support.ResolveWholeGroupsAsync(request, context.Form, cancellationToken);
+            var engineers = await support.ResolveEngineersAsync(request, context.Form, item.Engineers, cancellationToken);
+            var equipment = await support.ResolveEquipmentAsync(request.EquipmentCode, cancellationToken);
+
+            WorkItemSupport.ApplyCommonFields(item, request, equipment, workers, () => new WorkReportItemWorker());
+            item.PlannedMinutes = request.PlannedMinutes;
+            item.Engineers = engineers;
+            item.WholeGroups = wholeGroups;
+            item.SortOrder = request.SortOrder ?? item.SortOrder;
+        }
+        else
+        {
+            // Dòng từ kế hoạch: cột (1)–(11) theo kế hoạch, chỉ nhận (12)(14)–(18)
+            WorkItemRequestValidator.ValidateReportResult(request);
+            item.Note = request.Note;
         }
 
-        try
-        {
-            await unitOfWork.ExecuteInTransactionAsync(async ct =>
-            {
-                // Dòng KH vào báo cáo nhận số tiếp theo của báo cáo (như dòng mới thêm) nên nhập xen kẽ vẫn liền số
-                foreach (var item in created)
-                {
-                    var seq = await formRepository.NextCodeSeqAsync(formId, Phase, item.WorkCategoryId, ct);
-                    item.CodeSeq = seq;
-                    item.Code = WeeklyFormRules.BuildCode(
-                        context.Form.CodePrefix, categories[item.WorkCategoryId].CodeSuffix, seq);
-                }
-            }, cancellationToken);
-        }
-        catch (DbUpdateException)
-        {
-            // Unique index PlanItemId: người khác vừa đưa cùng dòng kế hoạch vào báo cáo
-            throw new BusinessException("Có dòng kế hoạch vừa được người khác đưa vào báo cáo. Hãy tải lại bảng rồi thử lại.");
-        }
-
-        await notifier.FormChangedAsync(context.Form, Phase);
-
-        var lookups = await support.LoadLookupsAsync(created.SelectMany(x => x.Workers), cancellationToken);
-        var planCodes = toAccept.ToDictionary(x => x.Id, x => x.Code);
-        var dtos = created.Select(x =>
-        {
-            var dto = WorkItemMapper.ToDto(x, lookups.Categories, lookups.Employees);
-            dto.PlanCode = x.PlanItemId is { } planId ? planCodes.GetValueOrDefault(planId) : null;
-            return dto;
-        }).ToList();
-        await support.FillUpdatedByNamesAsync(dtos, cancellationToken);
-        return dtos;
+        ApplyResultFields(item, request);
+        await SaveChangeAsync(item, context, request.RowVersion, newCategory, cancellationToken);
+        return await ToDtoAsync(item, cancellationToken);
     }
 
-    public async Task<WorkReportItemDto> UpdateAsync(int id, UpdateReportItemRequest request, CancellationToken cancellationToken)
+    public async Task<WorkReportItemDto> CancelAsync(int id, CancelReportItemRequest request, CancellationToken cancellationToken)
+    {
+        var (item, context) = await LoadForChangeAsync(id, request.RowVersion, cancellationToken);
+        if (item.PlanItemId is null)
+        {
+            throw new BusinessException("Chỉ hủy được việc trong kế hoạch. Việc phát sinh không làm thì xóa dòng.");
+        }
+
+        request.Reason = request.Reason?.Trim();
+        WorkItemRequestValidator.ValidateCancel(request);
+
+        item.IsCancelled = true;
+        item.CancelReason = request.Reason;
+        item.CancelledAt = DateTime.UtcNow;
+        item.CancelledBy = currentUserService.UserName;
+        await SaveChangeAsync(item, context, request.RowVersion, null, cancellationToken);
+        return await ToDtoAsync(item, cancellationToken);
+    }
+
+    public async Task<WorkReportItemDto> RestoreAsync(int id, RestoreReportItemRequest request, CancellationToken cancellationToken)
+    {
+        var (item, context) = await LoadForChangeAsync(id, request.RowVersion, cancellationToken);
+        if (!item.IsCancelled)
+        {
+            throw new BusinessException("Dòng này chưa hủy.");
+        }
+
+        item.IsCancelled = false;
+        item.CancelReason = null;
+        item.CancelledAt = null;
+        item.CancelledBy = null;
+        await SaveChangeAsync(item, context, request.RowVersion, null, cancellationToken);
+        return await ToDtoAsync(item, cancellationToken);
+    }
+
+    public async Task DeleteAsync(int id, CancellationToken cancellationToken)
+    {
+        var item = await itemRepository.FindByIdAsync(id, cancellationToken)
+            ?? throw new NotFoundException(NotFoundMessage);
+        var context = await formService.GetContextAsync(item.WeeklyFormId, Phase, WorkItemAction.Delete, cancellationToken);
+        if (item.PlanItemId is not null)
+        {
+            throw new BusinessException("Không xóa được việc trong kế hoạch. Việc không thực hiện thì bấm Hủy và ghi lý do.");
+        }
+
+        await support.EnsureRowEngineerAsync(context, item.Engineers, WorkItemAction.Delete, cancellationToken);
+
+        foreach (var material in await materialRepository.FindByItemIdsAsync([id], cancellationToken))
+        {
+            materialRepository.Remove(material);
+        }
+
+        itemRepository.Remove(item);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await notifier.FormChangedAsync(context.Form, Phase);
+    }
+
+    /// <summary>Dòng (tracking) + quyền sửa + KTV phụ trách dòng + rowVersion khớp (lệch → 409).</summary>
+    private async Task<(WorkReportItem Item, WeeklyFormContext Context)> LoadForChangeAsync(
+        int id, string? rowVersion, CancellationToken cancellationToken)
     {
         var item = await itemRepository.FindByIdAsync(id, cancellationToken)
             ?? throw new NotFoundException(NotFoundMessage);
         var context = await formService.GetContextAsync(item.WeeklyFormId, Phase, WorkItemAction.Update, cancellationToken);
         await support.EnsureRowEngineerAsync(context, item.Engineers, WorkItemAction.Update, cancellationToken);
 
-        var clientRowVersion = WorkItemSupport.ParseRowVersion(request.RowVersion);
+        var clientRowVersion = WorkItemSupport.ParseRowVersion(rowVersion);
         if (!clientRowVersion.SequenceEqual(item.RowVersion))
         {
             throw new ConflictException(ConflictMessage, await ToDtoAsync(item, cancellationToken));
         }
 
-        var isUnplanned = item.PlanItemId is null;
-        if (!isUnplanned)
-        {
-            // Dòng lấy từ kế hoạch giữ đầu mục và mã công việc của kế hoạch
-            request.WorkCategoryId = item.WorkCategoryId;
-        }
+        return (item, context);
+    }
 
-        Normalize(request);
-        WorkItemRequestValidator.ValidateReport(request, context.Week, context.Form.LaborType, isUnplanned);
-
-        WorkCategory? newCategory = null;
-        if (request.WorkCategoryId != item.WorkCategoryId)
-        {
-            newCategory = await support.GetUsableCategoryAsync(request.WorkCategoryId, context.Form.WorkshopId, cancellationToken);
-        }
-
-        var workers = await support.BuildWorkersAsync(request, context.Form, cancellationToken);
-        var wholeGroups = await support.ResolveWholeGroupsAsync(request, context.Form, cancellationToken);
-        var engineers = await support.ResolveEngineersAsync(
-            request, context.Form, item.Engineers, cancellationToken);
-        var equipment = await support.ResolveEquipmentAsync(request.EquipmentCode, cancellationToken);
-
-        ApplyFields(item, request, equipment, workers);
-        item.Engineers = engineers;
-        item.WholeGroups = wholeGroups;
-        item.SortOrder = request.SortOrder ?? item.SortOrder;
-        itemRepository.PrepareConcurrentUpdate(item, clientRowVersion);
-
+    /// <summary>Lưu dòng đã sửa (đổi đầu mục → cấp mã mới), báo trang đang xem tải lại.</summary>
+    private async Task SaveChangeAsync(
+        WorkReportItem item,
+        WeeklyFormContext context,
+        string? rowVersion,
+        WorkCategory? newCategory,
+        CancellationToken cancellationToken)
+    {
+        itemRepository.PrepareConcurrentUpdate(item, WorkItemSupport.ParseRowVersion(rowVersion));
         try
         {
             if (newCategory is null)
@@ -325,45 +285,17 @@ public class WorkReportService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            var latest = await itemRepository.GetByIdAsync(id, cancellationToken)
+            var latest = await itemRepository.GetByIdAsync(item.Id, cancellationToken)
                 ?? throw new NotFoundException(NotFoundMessage);
             throw new ConflictException(ConflictMessage, await ToDtoAsync(latest, cancellationToken));
         }
 
         await notifier.FormChangedAsync(context.Form, Phase);
-        return await ToDtoAsync(item, cancellationToken);
     }
 
-    public async Task DeleteAsync(int id, CancellationToken cancellationToken)
+    /// <summary>Cột nhập ở báo cáo: (12)(14)–(17).</summary>
+    private static void ApplyResultFields(WorkReportItem item, ReportItemRequest request)
     {
-        var item = await itemRepository.FindByIdAsync(id, cancellationToken)
-            ?? throw new NotFoundException(NotFoundMessage);
-        var context = await formService.GetContextAsync(item.WeeklyFormId, Phase, WorkItemAction.Delete, cancellationToken);
-        await support.EnsureRowEngineerAsync(context, item.Engineers, WorkItemAction.Delete, cancellationToken);
-
-        foreach (var material in await materialRepository.FindByItemIdsAsync([id], cancellationToken))
-        {
-            materialRepository.Remove(material);
-        }
-
-        itemRepository.Remove(item);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await notifier.FormChangedAsync(context.Form, Phase);
-    }
-
-    private static void ApplyFields(
-        WorkReportItem item,
-        ReportItemRequest request,
-        Equipments.DTOs.EquipmentDto? equipment,
-        IReadOnlyList<(int? EmployeeId, string DisplayName)> workers)
-    {
-        WorkItemSupport.ApplyCommonFields(item, request, equipment, workers, () => new WorkReportItemWorker());
-        if (item.PlanItemId is null)
-        {
-            // Dòng thêm ở báo cáo: người nhập tự điền giờ KH; dòng từ kế hoạch giữ giờ KH đã chụp
-            item.PlannedMinutes = request.PlannedMinutes;
-        }
-
         item.ActualMinutes = request.ActualMinutes;
         item.ResultPercent = request.ResultPercent;
         item.WorkPermit = request.WorkPermit;
@@ -380,11 +312,9 @@ public class WorkReportService(
         request.FiveS = TextNormalizer.TrimToNull(request.FiveS);
         request.Explanation = TextNormalizer.TrimToNull(request.Explanation);
 
-        // GPLV nhận nhiều cách viết; không nhận ra thì giữ nguyên để validator báo lỗi
-        if (WorkItemSupport.TryParseWorkPermit(request.WorkPermit, out var permit))
-        {
-            request.WorkPermit = permit;
-        }
+        // GPLV: cách viết tắt → 1 trong 3 lựa chọn; chữ khác giữ nguyên (validator kiểm tra độ dài)
+        WorkItemSupport.TryParseWorkPermit(request.WorkPermit, out var permit);
+        request.WorkPermit = permit;
     }
 
     private async Task<WorkReportItemDto> ToDtoAsync(WorkReportItem item, CancellationToken cancellationToken)

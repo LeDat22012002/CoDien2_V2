@@ -39,17 +39,25 @@ public static class WorkItemMapper
         dto.PlannedMinutes = item.PlannedMinutes;
         dto.ActualMinutes = item.ActualMinutes;
         dto.EffectiveActualMinutes = effectiveActual;
-        // (13) Chênh lệch = kế hoạch − thực tế (âm = làm vượt giờ kế hoạch)
-        dto.DiffMinutes = (item.PlannedMinutes ?? 0) - effectiveActual;
+        // (13) Chênh lệch = kế hoạch − thực tế (âm = làm vượt giờ kế hoạch); chưa nhập thực tế / đã hủy thì trống
+        dto.DiffMinutes = IsCounted(item) && item.ActualMinutes is { } actual ? (item.PlannedMinutes ?? 0) - actual : null;
         dto.ResultPercent = item.ResultPercent;
         dto.WorkPermit = item.WorkPermit;
         dto.FiveS = item.FiveS;
         dto.Explanation = item.Explanation;
+        dto.IsCancelled = item.IsCancelled;
+        dto.CancelReason = item.CancelReason;
+        dto.CancelledAt = item.CancelledAt;
+        dto.CancelledBy = item.CancelledBy;
         return dto;
     }
 
-    /// <summary>(12) thực tế, chưa nhập thì bằng kế hoạch.</summary>
-    public static decimal EffectiveActualMinutes(WorkReportItem item) => item.ActualMinutes ?? item.PlannedMinutes ?? 0;
+    /// <summary>Dòng được tính vào giờ công báo cáo (chưa hủy).</summary>
+    public static bool IsCounted(WorkReportItem item) => !item.IsCancelled;
+
+    /// <summary>(12) thực tế đã nhập; chưa nhập hoặc đã hủy = 0 (chưa tính giờ công).</summary>
+    public static decimal EffectiveActualMinutes(WorkReportItem item) =>
+        IsCounted(item) ? item.ActualMinutes ?? 0 : 0;
 
     public static WorkMaterialDto ToDto(WorkPlanMaterial material, WeeklyForm form, WorkPlanItem? item) => new()
     {

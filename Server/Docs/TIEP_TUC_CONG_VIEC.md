@@ -43,6 +43,8 @@
 | Người thực hiện "Cả tổ" (17/11) | 🔵 Code BE + FE xong, build sạch (HUONG_DAN mục 19). Migration `AddWorkItemIsWholeUnit` **chưa chạy lên DB**: `dotnet ef database update --configuration Release` |
 | Tách quyền phân công / mở khóa (17/11) | 🔵 Code BE xong, build sạch (HUONG_DAN mục 18): `work-reports.assign-engineers`, `work-reports.unlock`, phạm vi theo chức vụ; `manage` chỉ còn xem + cấu hình tổ/kíp. Bật: khởi động Server 1 lần → chạy 1 lần `Data/Scripts/SplitWorkReportManagePermissions.sql`. Client không cần đổi (dùng cờ `canManageEngineers` / `canUnlock`) |
 | GĐ 4 – Cập nhật tức thì (16/11) | 🔵 Code xong: SignalR hub `/api/hubs/work-reports`, Client `useWorkReportLiveUpdates` (HUONG_DAN mục 17). IIS cần bật WebSocket Protocol |
+| Xuất Excel (21/11), nhập Excel (27/11 + 29/11) | 🔵 Code xong: xuất (`WorkReportExcelBuilder`); nhập đủ 4 bước (file mẫu phiên bản 2, `/import/preview`, `/validate`, `/commit`, màn xem trước) — HUONG_DAN mục 27. Chưa thử trên DB / trình duyệt |
+| Kế hoạch tự đồng bộ sang báo cáo, hủy công việc (29/11) | 🔵 Code BE + FE xong, build sạch (HUONG_DAN mục 26). Migration `AddWorkReportItemCancel` **chưa chạy lên DB**: `dotnet ef database update --configuration Release` |
 | GĐ 3, 5 | ⬜ Chưa làm |
 
 **Lưu ý repo:** `Docs/TEST_GD1_BAO_CAO_TUAN.md` được tạo ở máy khác và **chưa có trong repo** — nhớ commit từ máy đó. `Docs/` đã được tạo lại ở phiên 15/11 (HUONG_DAN, TIEP_TUC, TEST_GD2).

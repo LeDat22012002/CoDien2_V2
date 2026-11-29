@@ -36,8 +36,8 @@ public interface IWorkPlanService
 }
 
 /// <summary>
-/// Báo cáo tuần: lưới (kèm gợi ý từ kế hoạch cho người nhập), tổng hợp, thêm/sửa/xóa dòng trong từng đầu mục,
-/// đưa dòng kế hoạch vào báo cáo.
+/// Báo cáo tuần: lưới, tổng hợp (dòng kế hoạch tự đồng bộ khi báo cáo mở), việc phát sinh thêm/sửa/xóa,
+/// dòng từ kế hoạch chỉ nhập (12)–(18) và hủy / bỏ hủy.
 /// </summary>
 public interface IWorkReportService
 {
@@ -48,13 +48,16 @@ public interface IWorkReportService
     /// <summary>Thêm việc phát sinh (không có trong kế hoạch).</summary>
     Task<WorkReportItemDto> CreateAsync(int formId, ReportItemRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Chép các dòng kế hoạch (gợi ý) của form vào báo cáo, giữ mã công việc; chép cả vật tư kế hoạch.</summary>
-    Task<IReadOnlyList<WorkReportItemDto>> AcceptPlanItemsAsync(
-        int formId, AcceptPlanItemsRequest request, CancellationToken cancellationToken);
-
+    /// <summary>Việc phát sinh: sửa mọi cột. Dòng từ kế hoạch: chỉ (12)(14)–(18). Dòng đã hủy: không sửa.</summary>
     Task<WorkReportItemDto> UpdateAsync(int id, UpdateReportItemRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Xóa cả vật tư báo cáo của dòng; dòng lấy từ kế hoạch thì kế hoạch đó lại thành gợi ý.</summary>
+    /// <summary>Hủy việc kế hoạch không thực hiện (lý do bắt buộc): không tính giờ công báo cáo.</summary>
+    Task<WorkReportItemDto> CancelAsync(int id, CancelReportItemRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Bỏ hủy.</summary>
+    Task<WorkReportItemDto> RestoreAsync(int id, RestoreReportItemRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Chỉ việc phát sinh; xóa cả vật tư báo cáo của dòng.</summary>
     Task DeleteAsync(int id, CancellationToken cancellationToken);
 }
 

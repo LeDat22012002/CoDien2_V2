@@ -49,8 +49,9 @@ interface WorkSummaryTableProps {
  * Sheet Tổng hợp: mỗi tổ/kíp 1 dòng — phút công theo đầu mục, tổng, nhân lực quy đổi
  * (= tổng phút ÷ giờ công hiệu dụng/tuần), số đầu mã vật tư. Kế hoạch cộng giờ KH, báo cáo cộng giờ thực tế.
  * Thân bảng cuộn bên trong khung (scroll.y): hàng tiêu đề cột đứng yên ở trên, dòng Tổng cộng ghim ở dưới.
- * Cạnh bảng (dưới bảng khi màn hình hẹp): biểu đồ tròn giờ công theo đầu mục của cả xưởng (phút + % cả xưởng),
- * giống biểu đồ ở sheet TỔNG HỢP DỮ LIỆU của file Excel.
+ * Biểu đồ tròn giờ công theo đầu mục (phút + %), giống biểu đồ ở sheet TỔNG HỢP DỮ LIỆU của file Excel:
+ * - Cả xưởng (nhiều tổ/kíp): cạnh bảng (dưới bảng khi màn hình hẹp), bảng cao hết phần còn lại của tab.
+ * - 1 tổ/kíp (lọc 1 tổ hoặc chỉ thấy 1 tổ, vd kỹ sư): bảng cao theo nội dung, biểu đồ ngay dưới bảng.
  */
 export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
   const summaryQuery = useWorkReportSummary(filter);
@@ -58,6 +59,8 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
   // Thân bảng cao hết phần còn lại của tab (div bọc Table flex-1 trong nội dung tab)
   const { containerRef, scrollY } = useTableScrollY();
   const hasTotalRow = !!summary && summary.rows.length > 0;
+  /** Xem 1 tổ/kíp: biểu đồ nằm dưới bảng. */
+  const isUnitView = filter.unitId !== undefined || summary?.rows.length === 1;
 
   if (summaryQuery.isError && !summary) {
     return (
@@ -88,7 +91,7 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       ),
     },
     {
-      title: "KTV phụ trách",
+      title: "KS phụ trách",
       dataIndex: "engineerNames",
       key: "engineerNames",
       fixed: "left",
@@ -172,7 +175,7 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
     0,
   );
   const bodyHeight =
-    scrollY === undefined
+    isUnitView || scrollY === undefined
       ? undefined
       : Math.max(scrollY - (hasTotalRow ? SUMMARY_ROW_HEIGHT : 0), 120);
 
@@ -183,10 +186,20 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
           {summary.title}
         </Typography.Text>
       )}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row">
+      <div
+        className={
+          isUnitView
+            ? "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+            : "flex min-h-0 flex-1 flex-col gap-3 xl:flex-row"
+        }
+      >
         <div
-          ref={containerRef}
-          className="min-h-72 min-w-0 flex-1 overflow-hidden"
+          ref={isUnitView ? undefined : containerRef}
+          className={
+            isUnitView
+              ? "min-w-0 shrink-0"
+              : "min-h-72 min-w-0 flex-1 overflow-hidden"
+          }
         >
           <Table<WorkReportSummaryRow>
             rowKey={(row) => row.formId ?? "total"}
@@ -254,13 +267,13 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
           />
         </div>
         {summary && hasTotalRow && (
-          <div className="shrink-0 xl:w-96">
+          <div className={isUnitView ? "w-full shrink-0" : "shrink-0 xl:w-96"}>
             <SharePieChartCard
               title="Giờ công theo đầu mục (phút)"
               slices={categorySlices(summary)}
               unit="phút"
               height={PIE_HEIGHT}
-              shareLabel="cả xưởng"
+              shareLabel={isUnitView ? "cả tổ" : "cả xưởng"}
               emptyText="Chưa có giờ công"
             />
           </div>

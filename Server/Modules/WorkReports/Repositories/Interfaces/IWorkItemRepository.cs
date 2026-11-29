@@ -31,6 +31,10 @@ public interface IWorkPlanItemRepository : IWorkItemRepository<WorkPlanItem>;
 
 public interface IWorkReportItemRepository : IWorkItemRepository<WorkReportItem>
 {
-    /// <summary>Id dòng kế hoạch đã có dòng báo cáo (chưa xóa) trong form.</summary>
-    Task<IReadOnlySet<int>> GetAcceptedPlanItemIdsAsync(int formId, CancellationToken cancellationToken);
+    /// <summary>Có tracking, kèm người thực hiện: dòng báo cáo lấy từ kế hoạch của các form.</summary>
+    Task<IReadOnlyList<WorkReportItem>> FindPlanLinkedByFormIdsAsync(
+        IReadOnlyCollection<int> formIds, CancellationToken cancellationToken);
+
+    /// <summary>Không tracking: dòng báo cáo (chưa xóa) lấy từ dòng kế hoạch planItemId.</summary>
+    Task<WorkReportItem?> GetByPlanItemIdAsync(int planItemId, CancellationToken cancellationToken);
 }

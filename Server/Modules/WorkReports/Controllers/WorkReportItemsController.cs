@@ -9,7 +9,7 @@ using Server.Shared.Models;
 namespace Server.Modules.WorkReports.Controllers;
 
 /// <summary>
-/// Báo cáo tuần: lưới (kèm gợi ý từ kế hoạch cho người nhập), tổng hợp, dòng báo cáo, vật tư báo cáo, mở khóa.
+/// Báo cáo tuần: lưới (dòng kế hoạch tự đồng bộ), tổng hợp, dòng báo cáo (hủy / bỏ hủy), vật tư báo cáo, mở khóa.
 /// Thêm/sửa/xóa: kỹ sư phụ trách (work-reports.submit) hoặc work-reports.report.create/update/delete trong phạm vi;
 /// chỉ khi báo cáo đang mở (hoặc admin đã mở khóa). Phạm vi đơn vị kiểm tra trong Service.
 /// </summary>
@@ -71,18 +71,29 @@ public class WorkReportItemsController(
         return Ok(ApiResponse<WorkReportItemDto>.Ok(result, "Đã thêm dòng báo cáo."));
     }
 
-    /// <summary>Đưa dòng kế hoạch (gợi ý) vào báo cáo: giữ mã công việc, chép người thực hiện và vật tư kế hoạch.</summary>
-    [HasPermission(PermissionCodes.WorkReports.Submit, PermissionCodes.WorkReports.ReportCreate)]
-    [HttpPost("forms/{formId:int}/items/from-plan")]
-    public async Task<ActionResult<ApiResponse<IReadOnlyList<WorkReportItemDto>>>> AcceptPlanItems(
-        int formId, AcceptPlanItemsRequest request, CancellationToken cancellationToken)
+    /// <summary>Hủy việc kế hoạch không thực hiện: body { reason, rowVersion }.</summary>
+    [HasPermission(PermissionCodes.WorkReports.Submit, PermissionCodes.WorkReports.ReportUpdate)]
+    [HttpPost("items/{id:int}/cancel")]
+    public async Task<ActionResult<ApiResponse<WorkReportItemDto>>> CancelItem(
+        int id, CancelReportItemRequest request, CancellationToken cancellationToken)
     {
-        var result = await reportService.AcceptPlanItemsAsync(formId, request, cancellationToken);
-        return Ok(ApiResponse<IReadOnlyList<WorkReportItemDto>>.Ok(
-            result, $"Đã đưa {result.Count} dòng kế hoạch vào báo cáo."));
+        var result = await reportService.CancelAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<WorkReportItemDto>.Ok(result, "Đã hủy công việc."));
     }
 
-    /// <summary>Body có rowVersion. Người khác vừa sửa → 409 kèm dòng mới nhất trong data.</summary>
+    /// <summary>Bỏ hủy: body { rowVersion }.</summary>
+    [HasPermission(PermissionCodes.WorkReports.Submit, PermissionCodes.WorkReports.ReportUpdate)]
+    [HttpPost("items/{id:int}/restore")]
+    public async Task<ActionResult<ApiResponse<WorkReportItemDto>>> RestoreItem(
+        int id, RestoreReportItemRequest request, CancellationToken cancellationToken)
+    {
+        var result = await reportService.RestoreAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<WorkReportItemDto>.Ok(result, "Đã bỏ hủy công việc."));
+    }
+
+    /// <summary>
+    /// Body có rowVersion. Người khác vừa sửa → 409 kèm dòng mới nhất trong data. Dòng từ kế hoạch chỉ nhận (12)–(18).
+    /// </summary>
     [HasPermission(PermissionCodes.WorkReports.Submit, PermissionCodes.WorkReports.ReportUpdate)]
     [HttpPut("items/{id:int}")]
     public async Task<ActionResult<ApiResponse<WorkReportItemDto>>> UpdateItem(

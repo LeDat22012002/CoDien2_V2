@@ -76,9 +76,21 @@ public class WorkPlanItemRepository(AppDbContext dbContext)
 public class WorkReportItemRepository(AppDbContext dbContext)
     : WorkItemRepository<WorkReportItem, WorkReportItemWorker>(dbContext), IWorkReportItemRepository
 {
-    public async Task<IReadOnlySet<int>> GetAcceptedPlanItemIdsAsync(int formId, CancellationToken cancellationToken) =>
-        (await Items.Where(x => x.WeeklyFormId == formId && x.PlanItemId != null)
-            .Select(x => x.PlanItemId!.Value)
-            .ToListAsync(cancellationToken))
-        .ToHashSet();
+    public async Task<IReadOnlyList<WorkReportItem>> FindPlanLinkedByFormIdsAsync(
+        IReadOnlyCollection<int> formIds, CancellationToken cancellationToken)
+    {
+        if (formIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await Items
+            .Include(x => x.Workers)
+            .Where(x => formIds.Contains(x.WeeklyFormId) && x.PlanItemId != null)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<WorkReportItem?> GetByPlanItemIdAsync(int planItemId, CancellationToken cancellationToken) =>
+        Items.AsNoTracking().FirstOrDefaultAsync(x => x.PlanItemId == planItemId, cancellationToken);
 }

@@ -42,6 +42,10 @@ public abstract class WorkMaterialServiceBase<TMaterial, TItem>(
 
     protected abstract WorkMaterialDto ToDto(TMaterial material, WeeklyForm form, TItem? item);
 
+    /// <summary>Sau khi thêm/sửa/xóa vật tư (kế hoạch: đồng bộ sang báo cáo đang mở).</summary>
+    protected virtual Task AfterChangeAsync(WeeklyFormContext context, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+
     public async Task<IReadOnlyList<WorkMaterialDto>> GetByFormAsync(int formId, CancellationToken cancellationToken)
     {
         var context = await formService.GetContextAsync(formId, Phase, WorkItemAction.View, cancellationToken);
@@ -76,6 +80,7 @@ public abstract class WorkMaterialServiceBase<TMaterial, TItem>(
         materialRepository.Add(material);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await notifier.FormChangedAsync(context.Form, Phase);
+        await AfterChangeAsync(context, cancellationToken);
 
         return await GetDtoAsync(material.Id, context, cancellationToken);
     }
@@ -114,6 +119,7 @@ public abstract class WorkMaterialServiceBase<TMaterial, TItem>(
         }
 
         await notifier.FormChangedAsync(context.Form, Phase);
+        await AfterChangeAsync(context, cancellationToken);
 
         return await GetDtoAsync(id, context, cancellationToken);
     }
@@ -128,6 +134,7 @@ public abstract class WorkMaterialServiceBase<TMaterial, TItem>(
         materialRepository.Remove(material);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await notifier.FormChangedAsync(context.Form, Phase);
+        await AfterChangeAsync(context, cancellationToken);
     }
 
     private async Task<IReadOnlyList<WorkMaterialDto>> MapAsync(
@@ -225,6 +232,7 @@ public class WorkPlanMaterialService(
     IWeeklyFormService formService,
     IWorkReportNotifier notifier,
     WorkItemSupport support,
+    WorkReportPlanSync planSync,
     IUnitOfWork unitOfWork)
     : WorkMaterialServiceBase<WorkPlanMaterial, WorkPlanItem>(
         materialRepository, itemRepository, purposeRepository, formService, notifier, support, unitOfWork),
@@ -247,6 +255,9 @@ public class WorkPlanMaterialService(
 
     protected override WorkMaterialDto ToDto(WorkPlanMaterial material, WeeklyForm form, WorkPlanItem? item) =>
         WorkItemMapper.ToDto(material, form, item);
+
+    protected override Task AfterChangeAsync(WeeklyFormContext context, CancellationToken cancellationToken) =>
+        planSync.SyncAsync([context], cancellationToken);
 }
 
 public class WorkReportMaterialService(

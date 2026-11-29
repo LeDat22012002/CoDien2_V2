@@ -62,4 +62,18 @@ public class WorkPlanMaterialRepository(AppDbContext dbContext)
 
 public class WorkReportMaterialRepository(AppDbContext dbContext)
     : WorkMaterialRepository<WorkReportMaterial>(dbContext, nameof(WorkReportMaterial.WorkReportItemId)),
-        IWorkReportMaterialRepository;
+        IWorkReportMaterialRepository
+{
+    public async Task<IReadOnlyList<WorkReportMaterial>> FindPlanLinkedByFormIdsAsync(
+        IReadOnlyCollection<int> formIds, CancellationToken cancellationToken)
+    {
+        if (formIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await dbContext.Set<WorkReportMaterial>()
+            .Where(x => formIds.Contains(x.WeeklyFormId) && x.PlanMaterialId != null)
+            .ToListAsync(cancellationToken);
+    }
+}

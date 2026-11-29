@@ -8,8 +8,9 @@ import {
   Popover,
   Tooltip,
   Typography,
+  type InputRef,
 } from "antd";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { formatNumber } from "@/shared/utils/format";
 import { evaluateExpression } from "@/modules/workReports/utils/calculator";
 import { countWorkerValues } from "@/modules/workReports/utils/workReportUtils";
@@ -179,6 +180,8 @@ interface MinutesInputProps {
    * đổi số người thì điền giờ đã tính lại vào ô. Không truyền = ô trống giữ trống.
    */
   emptyBaseMinutes?: number | null;
+  /** Form.Item gắn ref để focus ô (form.focusField). */
+  ref?: Ref<InputRef>;
 }
 
 /**
@@ -195,6 +198,7 @@ export const MinutesInput = ({
   onPressEnter,
   placeholder = "phút / 8h",
   emptyBaseMinutes,
+  ref,
   ...rest
 }: MinutesInputProps) => {
   const { message } = App.useApp();
@@ -249,6 +253,7 @@ export const MinutesInput = ({
 
   return (
     <Input
+      ref={ref}
       aria-label={rest["aria-label"]}
       value={value}
       onChange={(event) => onChange?.(event.target.value)}
