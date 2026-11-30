@@ -133,6 +133,9 @@ public static class WorkItemRequestValidator
         }
     }
 
+    /// <summary>(8) Số người nhập tay tối đa.</summary>
+    public const int MaxWorkerCount = 999;
+
     private static Dictionary<string, string[]> CollectCommon(
         WorkItemRequestBase request, WorkWeek week, string laborType)
     {
@@ -210,6 +213,12 @@ public static class WorkItemRequestValidator
         if (request.SortOrder is < 0)
         {
             errors["sortOrder"] = ["Thứ tự không được âm."];
+        }
+
+        // (8) Số người nhập tay khi chưa ghi tên ở (9)
+        if (request.WorkerCount is { } count && count is < 1 or > MaxWorkerCount)
+        {
+            errors["workerCount"] = [$"Số người từ 1 đến {MaxWorkerCount}."];
         }
 
         return errors;

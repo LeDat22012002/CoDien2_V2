@@ -38,6 +38,9 @@ public abstract class WorkItemDtoBase
     /// <summary>(8) Số người = số phần tử Workers.</summary>
     public int WorkerCount { get; set; }
 
+    /// <summary>(8) Số người nhập tay khi (9) trống; null = đếm theo (9). WorkerCount = số tên hoặc số này.</summary>
+    public int? ManualWorkerCount { get; set; }
+
     /// <summary>(9) Người thực hiện.</summary>
     public IReadOnlyList<WorkItemWorkerDto> Workers { get; set; } = [];
 
@@ -177,6 +180,11 @@ public abstract class WorkItemRequestBase
 
     /// <summary>Bỏ qua khi IsWholeUnit = true.</summary>
     public List<WorkItemWorkerRequest> Workers { get; set; } = [];
+
+    /// <summary>
+    /// (8) Số người nhập tay (1–999) khi chưa ghi tên ở (9) (kế hoạch chưa biết ai làm). Có tên / "Cả tổ" thì bỏ qua.
+    /// </summary>
+    public int? WorkerCount { get; set; }
 
     /// <summary>Cả tổ/kíp: Server tự lấy toàn bộ nhân viên của tổ/kíp trên sơ đồ làm người thực hiện.</summary>
     public bool IsWholeUnit { get; set; }

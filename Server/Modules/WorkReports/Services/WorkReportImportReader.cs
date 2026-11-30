@@ -164,6 +164,8 @@ public static class WorkReportImportReader
 
             if (isPlan)
             {
+                // (8) Số người: ô công thức đếm tên ở (9), hoặc số người dùng gõ khi (9) trống
+                item.WorkerCount = Text(sheet.Cell(row, 8));
                 item.WorkPermit = Text(sheet.Cell(row, WorkReportTemplateLayout.PlanWorkPermitColumn));
                 item.FiveS = Text(sheet.Cell(row, WorkReportTemplateLayout.PlanFiveSColumn));
                 item.Note = Text(sheet.Cell(row, WorkReportTemplateLayout.PlanNoteColumn));

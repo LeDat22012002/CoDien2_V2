@@ -109,7 +109,8 @@ const itemFields = (isPlan: boolean): FieldDef<WorkReportImportItemRow>[] => [
     field: "workerCount",
     title: "Số người (8)",
     width: COLUMN_WIDTH.short,
-    readOnly: true,
+    // Kế hoạch: (9) trống thì gõ số người (chưa biết ai làm); có tên thì tự đếm (chỉ xem)
+    readOnly: !isPlan,
   },
   {
     field: "workers",
@@ -464,24 +465,30 @@ export const ImportPreviewModal = ({
     def: FieldDef<T>,
     onChange: (value: string) => void,
   ) => {
-    const value =
+    // (8) Số người: đếm tên ở (9); (9) trống thì số người nhập tay (kế hoạch)
+    const namedCount =
       def.field === "workerCount"
-        ? String(
-            countWorkers(
-              workerValues(
-                ((row as unknown as WorkReportImportItemRow).workers ?? "") ||
-                  (row.webValues.workers ?? ""),
-                formOf(row.formId),
-              ),
+        ? countWorkers(
+            workerValues(
+              ((row as unknown as WorkReportImportItemRow).workers ?? "") ||
+                (row.webValues.workers ?? ""),
               formOf(row.formId),
-            ) || "",
+            ),
+            formOf(row.formId),
           )
+        : 0;
+    const value =
+      def.field === "workerCount" && namedCount > 0
+        ? String(namedCount)
         : ((row[def.field] as string | null | undefined) ?? "");
     const web = row.webValues[def.field];
     const errors = row.errors[def.field];
     const isChanged = row.changedFields.includes(def.field);
     const isLocked =
-      def.readOnly || row.lockedFields.includes(def.field) || row.skip;
+      def.readOnly ||
+      (def.field === "workerCount" && namedCount > 0) ||
+      row.lockedFields.includes(def.field) ||
+      row.skip;
     const tooltip = [
       isChanged && `Trên web: ${web || "(trống)"}`,
       row.lockedFields.includes(def.field) &&

@@ -13,7 +13,7 @@ import {
 import { useEffect, useRef, useState, type Ref } from "react";
 import { formatNumber } from "@/shared/utils/format";
 import { evaluateExpression } from "@/modules/workReports/utils/calculator";
-import { countWorkerValues } from "@/modules/workReports/utils/workReportUtils";
+import { effectiveWorkerCount } from "@/modules/workReports/utils/workReportUtils";
 
 /** Giờ gợi ý cho phím "Số người × giờ × 60" (1 ca hành chính); người dùng sửa được. */
 const DEFAULT_HOURS = 8;
@@ -204,7 +204,12 @@ export const MinutesInput = ({
   const { message } = App.useApp();
   const form = Form.useFormInstance();
   const workers = Form.useWatch<string[] | undefined>("workers", form);
-  const workerCount = countWorkerValues(workers);
+  // (9) trống: số người nhập tay ở (8)
+  const manualCount = Form.useWatch<number | null | undefined>(
+    "workerCount",
+    form,
+  );
+  const workerCount = effectiveWorkerCount(workers, manualCount);
   const [open, setOpen] = useState(false);
 
   // Giá trị mới nhất cho hiệu ứng tính lại (không chạy lại hiệu ứng mỗi lần gõ)

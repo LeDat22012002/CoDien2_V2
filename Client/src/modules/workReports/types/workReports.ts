@@ -268,7 +268,10 @@ export interface WorkItemBase {
   startDate: string;
   /** (7) Ngày kết thúc; bằng ngày bắt đầu = làm trong 1 ngày. */
   endDate: string;
+  /** (8) Số người: số tên ở (9), (9) trống thì = manualWorkerCount. */
   workerCount: number;
+  /** (8) Số người nhập tay khi chưa ghi tên ở (9) (kế hoạch chưa biết ai làm); null = đếm theo (9). */
+  manualWorkerCount?: number | null;
   workers: WorkItemWorker[];
   /** Cả tổ/kíp: hiển thị "Cả tổ"; workers là danh sách nhân viên tổ/kíp chụp lúc lưu. */
   isWholeUnit: boolean;
@@ -431,6 +434,8 @@ interface WorkItemRequestBase {
   /** Trống = bằng ngày bắt đầu. */
   endDate?: string | null;
   workers: WorkItemWorkerRequest[];
+  /** (8) Số người nhập tay (1–999) khi workers trống và không "Cả tổ"; có tên thì Server bỏ qua. */
+  workerCount?: number | null;
   /** Cả tổ/kíp: Server tự lấy nhân viên tổ/kíp, bỏ qua workers. */
   isWholeUnit?: boolean;
   /** Cùng isWholeUnit: "Cả tổ" của các tổ gợi ý này; trống = cả đơn vị. */

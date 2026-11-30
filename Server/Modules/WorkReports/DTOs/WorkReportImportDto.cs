@@ -94,6 +94,11 @@ public class WorkReportImportItemRow : WorkReportImportRowBase
     /// <summary>(9) Tên cách nhau dấu phẩy, hoặc "Cả tổ" / "Cả tổ Lò cao 1, 2".</summary>
     public string? Workers { get; set; }
 
+    /// <summary>
+    /// (8) Số người (kế hoạch, 30/11/2026): chỉ dùng khi (9) trống (chưa biết ai làm); có tên thì (8) đếm theo (9).
+    /// </summary>
+    public string? WorkerCount { get; set; }
+
     /// <summary>(10) KTV phụ trách: họ tên cách nhau dấu phẩy (kỹ sư được phân công tổ/kíp hoặc người nhập); trống = người nhập.</summary>
     public string? Engineers { get; set; }
 

@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(dotnet --list-sdks)"
+      "Bash(dotnet --list-sdks)",
+      "PowerShell(cd D:\\\\WEB\\\\NM.CODIEN2_V2\\\\Client; \\(Get-Content src/modules/employees/pages/MyProfilePage.tsx -Raw\\) -match 'size=\"small\"')"
     ]
   }
 }

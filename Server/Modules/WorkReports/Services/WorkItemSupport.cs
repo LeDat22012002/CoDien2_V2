@@ -254,6 +254,12 @@ public class WorkItemSupport(
             })
             .Where(x => x.EmployeeId is not null || x.DisplayName is not null)
             .ToList();
+
+        // (8) Số người nhập tay chỉ dùng khi (9) trống: có tên / "Cả tổ" thì đếm theo (9)
+        if (request.Workers.Count > 0 || request.IsWholeUnit)
+        {
+            request.WorkerCount = null;
+        }
     }
 
     public static decimal? RoundOrNull(decimal? value) => value is { } number ? Math.Round(number, 2) : null;
@@ -276,6 +282,7 @@ public class WorkItemSupport(
         item.Note = request.Note;
         item.IsWholeUnit = request.IsWholeUnit;
         SetWorkers(item, workers, createWorker);
+        item.ManualWorkerCount = workers.Count > 0 ? null : request.WorkerCount;
     }
 
     /// <summary>Ghi lại danh sách người thực hiện nếu có thay đổi (bảng con, xóa cứng).</summary>

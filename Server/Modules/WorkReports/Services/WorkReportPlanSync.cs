@@ -321,6 +321,13 @@ public class WorkReportPlanSync(
             changed = true;
         }
 
+        // (8) Số người nhập tay (kế hoạch chưa ghi tên)
+        if (report.ManualWorkerCount != plan.ManualWorkerCount)
+        {
+            report.ManualWorkerCount = plan.ManualWorkerCount;
+            changed = true;
+        }
+
         return changed;
     }
 }

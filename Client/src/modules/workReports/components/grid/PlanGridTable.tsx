@@ -74,7 +74,7 @@ import type {
   WorkPlanItem,
 } from "@/modules/workReports/types/workReports";
 import {
-  countWorkerValues,
+  effectiveWorkerCount,
   parseMinutesInput,
 } from "@/modules/workReports/utils/workReportUtils";
 import { sumColumnWidths } from "@/modules/workReports/utils/sheetTableColumns";
@@ -158,7 +158,7 @@ export const PlanGridTable = ({
       mine: formatNumber(
         parseMinutesInput(
           values.plannedMinutes,
-          countWorkerValues(values.workers),
+          effectiveWorkerCount(values.workers, values.workerCount),
         ) ?? null,
         2,
       ),
@@ -191,7 +191,7 @@ export const PlanGridTable = ({
 
     const planned = parseMinutesInput(
       values.plannedMinutes,
-      countWorkerValues(values.workers),
+      effectiveWorkerCount(values.workers, values.workerCount),
     );
     if (planned === undefined) {
       rowForm.setFields([
@@ -344,6 +344,8 @@ export const PlanGridTable = ({
     leaf,
     categories,
     week,
+    // (8) Kế hoạch: (9) trống thì gõ số người
+    allowManualWorkerCount: true,
     renderHeader,
     isHeaderRow,
     isEditingRow,

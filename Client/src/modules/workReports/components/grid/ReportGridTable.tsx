@@ -92,7 +92,7 @@ import type {
   WorkReportItem,
 } from "@/modules/workReports/types/workReports";
 import {
-  countWorkerValues,
+  effectiveWorkerCount,
   parseMinutesInput,
 } from "@/modules/workReports/utils/workReportUtils";
 import { sumColumnWidths } from "@/modules/workReports/utils/sheetTableColumns";
@@ -294,7 +294,10 @@ export const ReportGridTable = ({
     values: RowFormValues,
     latest: WorkReportItem,
   ): ConflictField[] => {
-    const workerCount = countWorkerValues(values.workers);
+    const workerCount = effectiveWorkerCount(
+      values.workers,
+      values.workerCount,
+    );
     const minutes = (raw?: string) =>
       formatNumber(parseMinutesInput(raw, workerCount) ?? null, 2);
     return [
@@ -359,11 +362,11 @@ export const ReportGridTable = ({
 
     const planned = parseMinutesInput(
       values.plannedMinutes,
-      countWorkerValues(values.workers),
+      effectiveWorkerCount(values.workers, values.workerCount),
     );
     const actual = parseMinutesInput(
       values.actualMinutes,
-      countWorkerValues(values.workers),
+      effectiveWorkerCount(values.workers, values.workerCount),
     );
     if (planned === undefined || actual === undefined) {
       rowForm.setFields([

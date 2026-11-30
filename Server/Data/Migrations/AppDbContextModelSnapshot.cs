@@ -1684,6 +1684,9 @@ namespace Server.Data.Migrations
                     b.Property<bool>("IsWholeUnit")
                         .HasColumnType("bit");
 
+                    b.Property<int?>("ManualWorkerCount")
+                        .HasColumnType("int");
+
                     b.Property<string>("Note")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -1911,6 +1914,9 @@ namespace Server.Data.Migrations
 
                     b.Property<bool>("IsWholeUnit")
                         .HasColumnType("bit");
+
+                    b.Property<int?>("ManualWorkerCount")
+                        .HasColumnType("int");
 
                     b.Property<string>("Note")
                         .HasMaxLength(500)

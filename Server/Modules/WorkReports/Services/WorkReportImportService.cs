@@ -1,3 +1,4 @@
+using System.Globalization;
 using Server.Data;
 using Server.Modules.Employees.Services.Interfaces;
 using Server.Modules.WorkReports.DTOs;
@@ -528,6 +529,13 @@ public class WorkReportImportService(
         var category = ResolveCategory(row.CategoryCode, lookup, errors, requireActive: true);
         var (workers, wholeUnit, groupIds, workerCount) = ResolveWorkers(row.Workers, state, row, errors);
         var request = BuildItemRequest(lookup.IsPlan);
+        if (lookup.IsPlan)
+        {
+            request.WorkerCount = ResolveManualWorkerCount(
+                row, row.WorkerCount, workers.Count > 0 || wholeUnit, workerCount, errors);
+            workerCount = request.WorkerCount ?? workerCount;
+        }
+
         request.WorkCategoryId = category?.Id ?? 0;
         request.EquipmentCode = TextNormalizer.TrimToNull(row.Equipment);
         request.Description = row.Description?.Trim() ?? string.Empty;
@@ -705,6 +713,14 @@ public class WorkReportImportService(
             request.Workers = web.Workers
                 .Select(x => new WorkItemWorkerRequest { EmployeeId = x.EmployeeId, DisplayName = x.DisplayName })
                 .ToList();
+        }
+
+        if (lookup.IsPlan)
+        {
+            // (8) Số người nhập tay khi (9) trống: theo file nếu đổi, không thì như web
+            request.WorkerCount = ResolveManualWorkerCount(
+                row, Value("workerCount"), request.Workers.Count > 0 || request.IsWholeUnit, workerCount, errors);
+            workerCount = request.WorkerCount ?? workerCount;
         }
 
         // KTV phụ trách: theo file nếu đổi; không đổi thì như web (dòng cũ chưa lưu KTV: KTV của tổ/kíp, như khi sửa trên lưới)
@@ -1050,6 +1066,43 @@ public class WorkReportImportService(
     /// (9) Người thực hiện: "Cả tổ" = cả tổ/kíp; "Cả tổ Lò cao 1, 2…" = các tổ gợi ý; còn lại tách dấu phẩy / chấm phẩy,
     /// khớp mã NV hoặc họ tên (duy nhất) trong tổ/kíp; không khớp = tên tự do (cảnh báo).
     /// </summary>
+    /// <summary>
+    /// (8) Số người nhập tay (kế hoạch): chỉ khi (9) trống; số nguyên 1–999. (9) có tên / "Cả tổ" thì (8) đếm theo (9),
+    /// số trong file bị bỏ qua (cảnh báo khi người dùng gõ khác).
+    /// </summary>
+    private static int? ResolveManualWorkerCount(
+        WorkReportImportRowBase row, string? text, bool hasWorkers, int namedCount, Dictionary<string, string[]> errors)
+    {
+        var raw = TextNormalizer.TrimToNull(text);
+        if (raw is null)
+        {
+            return null;
+        }
+
+        if (hasWorkers)
+        {
+            if (WorkReportImportParser.TryParseNumber(raw, out var typed) && typed != namedCount && namedCount > 0)
+            {
+                row.Warnings.Add($"Đã ghi tên ở (9) nên số người = {namedCount} theo tên (bỏ số {raw} ở (8)).");
+            }
+
+            return null;
+        }
+
+        if (!WorkReportImportParser.TryParseNumber(raw, out var number) || number != decimal.Truncate(number)
+            || number < 1 || number > WorkItemRequestValidator.MaxWorkerCount)
+        {
+            errors["workerCount"] =
+            [
+                $"Số người (8) phải là số nguyên từ 1 đến {WorkItemRequestValidator.MaxWorkerCount} " +
+                "(hoặc ghi tên người thực hiện ở (9)).",
+            ];
+            return null;
+        }
+
+        return (int)number;
+    }
+
     private static (List<WorkItemWorkerRequest> Workers, bool WholeUnit, List<int> GroupIds, int Count) ResolveWorkers(
         string? text, FormState state, WorkReportImportRowBase row, Dictionary<string, string[]> errors)
     {
@@ -1369,6 +1422,8 @@ public class WorkReportImportService(
         switch (web)
         {
             case WorkPlanItemDto plan:
+                // (8) Số người (đếm tên hoặc nhập tay), cùng cách ghi như ô (8) của file mẫu
+                values["workerCount"] = plan.WorkerCount > 0 ? plan.WorkerCount.ToString(CultureInfo.InvariantCulture) : null;
                 values["plannedMinutes"] = WorkReportImportParser.FormatNumber(plan.PlannedMinutes);
                 values["workPermit"] = plan.WorkPermit;
                 values["fiveS"] = plan.FiveS;
@@ -1391,7 +1446,7 @@ public class WorkReportImportService(
     [
         ("categoryCode", row.CategoryCode), ("code", row.Code), ("equipment", row.Equipment),
         ("description", row.Description), ("dates", row.Dates), ("workers", row.Workers),
-        ("engineers", row.Engineers),
+        ("workerCount", row.WorkerCount), ("engineers", row.Engineers),
         ("plannedMinutes", row.PlannedMinutes), ("actualMinutes", row.ActualMinutes),
         ("resultPercent", row.ResultPercent), ("workPermit", row.WorkPermit), ("fiveS", row.FiveS),
         ("explanation", row.Explanation), ("note", row.Note), ("cancelReason", row.CancelReason),
@@ -1422,7 +1477,7 @@ public class WorkReportImportService(
 
         switch (field)
         {
-            case "plannedMinutes" or "actualMinutes" or "plannedQuantity" or "actualQuantity":
+            case "plannedMinutes" or "actualMinutes" or "plannedQuantity" or "actualQuantity" or "workerCount":
                 return WorkReportImportParser.TryParseNumber(a, out var x) && WorkReportImportParser.TryParseNumber(b, out var y)
                     ? x == y
                     : a == b;

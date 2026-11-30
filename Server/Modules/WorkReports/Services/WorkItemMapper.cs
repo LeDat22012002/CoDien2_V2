@@ -140,7 +140,9 @@ public static class WorkItemMapper
             Description = item.Description,
             StartDate = item.StartDate,
             EndDate = item.EndDate,
-            WorkerCount = item.Workers.Count,
+            // (8): đếm tên ở (9); chưa có tên thì số người nhập tay
+            WorkerCount = item.Workers.Count > 0 ? item.Workers.Count : item.ManualWorkerCount ?? 0,
+            ManualWorkerCount = item.Workers.Count > 0 ? null : item.ManualWorkerCount,
             Workers = item.Workers
                 .OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
                 .Select(x =>

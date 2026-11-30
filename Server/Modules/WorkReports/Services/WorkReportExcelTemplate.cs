@@ -264,6 +264,14 @@ public static partial class WorkReportExcelBuilder
         // Ô chữ (không phải ô ngày) để người dùng sửa ngày không bị Excel đảo ngày/tháng
         sheet.Cell(row, 7).Value = WorkReportImportParser.FormatDateRange(item.StartDate, item.EndDate);
         sheet.Cell(row, 9).Value = WorkersText(item);
+        if (isPlan && item.ManualWorkerCount is { } manualCount)
+        {
+            // (8) Số người nhập tay (chưa ghi tên ở (9)): ghi số thay cho công thức đếm tên
+            var countCell = sheet.Cell(row, 8);
+            countCell.Clear(XLClearOptions.Contents);
+            countCell.Value = manualCount;
+        }
+
         sheet.Cell(row, 10).Value = item.Engineers.Count > 0
             ? string.Join(", ", item.Engineers.Select(x => x.FullName))
             : form.EngineerNames ?? string.Empty;
@@ -329,9 +337,10 @@ public static partial class WorkReportExcelBuilder
         sheet.Cell(row, 6).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
         sheet.Cell(row, 7).Style.NumberFormat.Format = WorkReportTemplateLayout.TextFormat;
 
-        // Ô tự tính: TT, Tổ thực hiện, Số người, Chênh lệch; Lý do hủy chỉ dòng từ kế hoạch (mặc định xám)
+        // Ô tự tính: TT, Tổ thực hiện, Số người, Chênh lệch; Lý do hủy chỉ dòng từ kế hoạch (mặc định xám).
+        // Kế hoạch: (8) Số người gõ được khi (9) trống (chưa biết ai làm) nên không tô xám
         foreach (var column in isPlan
-                     ? new[] { 1, 2, 8 }
+                     ? new[] { 1, 2 }
                      : new[] { 1, 2, 8, 13, WorkReportTemplateLayout.ReportCancelReasonColumn })
         {
             sheet.Cell(row, column).Style.Fill.BackgroundColor = ComputedFill;
@@ -341,7 +350,8 @@ public static partial class WorkReportExcelBuilder
         unit.Value = form.UnitName;
         unit.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
 
-        // (8) Số người: đếm tên cách nhau dấu phẩy ở (9); "Cả tổ…" = số người của tổ/kíp
+        // (8) Số người: đếm tên cách nhau dấu phẩy ở (9); "Cả tổ…" = số người của tổ/kíp.
+        // Kế hoạch: (9) trống thì gõ đè số người vào ô này
         sheet.Cell(row, 8).FormulaA1 =
             $"IF(TRIM(I{row})=\"\",\"\",IF(ISNUMBER(SEARCH(\"{WholeUnitLabel}\",I{row})),{wholeUnitCount}," +
             $"LEN(TRIM(I{row}))-LEN(SUBSTITUTE(TRIM(I{row}),\",\",\"\"))+1))";
@@ -788,6 +798,7 @@ public static partial class WorkReportExcelBuilder
         {
             lines.AddRange(
             [
+                ("- (8) Số người: tự đếm theo tên ở (9). Chưa biết ai làm (người có thể nghỉ hôm đó) thì để trống (9) và gõ số người vào (8) (số nguyên 1–999); đã ghi tên thì (8) luôn theo số tên.", false),
                 ("- (12) GPLV: chọn Có GPLV / Không cần GPLV / Chưa có GPLV (hoặc để trống). (13) 5S: ghi tự do. Hai cột này được chép sang báo cáo làm giá trị mặc định.", false),
                 ("- (14) Ghi chú: ghi tự do.", false),
             ]);

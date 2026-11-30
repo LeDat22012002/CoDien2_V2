@@ -2,6 +2,7 @@ import {
   DatePicker,
   Form,
   Input,
+  InputNumber,
   Select,
   Tooltip,
   type FormInstance,
@@ -11,7 +12,11 @@ import type { ColumnType } from "antd/es/table";
 import type { Dayjs } from "dayjs";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import dayjs from "@/shared/utils/dayjs";
-import { EMPTY_TEXT, formatUtcDateTime, toIsoDate } from "@/shared/utils/format";
+import {
+  EMPTY_TEXT,
+  formatUtcDateTime,
+  toIsoDate,
+} from "@/shared/utils/format";
 import type { ConflictField } from "@/modules/workReports/utils/conflictFields";
 import { EquipmentInput } from "@/modules/workReports/components/EquipmentInput";
 import { WorkerSelect } from "@/modules/workReports/components/WorkerSelect";
@@ -115,6 +120,8 @@ export interface RowFormValues {
   /** [ngày bắt đầu, ngày kết thúc]. */
   dates?: [Dayjs, Dayjs];
   workers: string[];
+  /** (8) Số người nhập tay khi (9) trống (kế hoạch chưa biết ai làm). */
+  workerCount?: number | null;
   /** (10) KTV phụ trách (Id nhân viên). */
   engineerIds?: number[];
   plannedMinutes?: string;
@@ -174,6 +181,7 @@ export const toCommonFormValues = (
         )
       : [toWholeUnitValue(item.workerCount)],
   // Dòng cũ chưa lưu KTV: điền KTV của tổ (đúng như đang hiển thị)
+  workerCount: item.manualWorkerCount ?? undefined,
   engineerIds: (item.engineers.length > 0
     ? item.engineers
     : form.engineers
@@ -198,6 +206,11 @@ export const toCommonRequest = (
       .filter(isWholeGroupValue)
       .map((value) => parseWholeGroupValue(value).orgUnitId),
     workers: isWholeUnit ? [] : values.workers.map(fromWorkerValue),
+    // (8) Số người nhập tay chỉ khi (9) trống
+    workerCount:
+      !isWholeUnit && values.workers.length === 0
+        ? (values.workerCount ?? null)
+        : null,
     engineerIds: values.engineerIds ?? [],
     note: values.note?.trim() || null,
   };
@@ -627,6 +640,8 @@ interface CommonColumnContext<TRow> {
   editingWholeGroups?: OrgUnitOption[];
   /** Dòng đang sửa nhưng cột (1)–(10) chỉ xem (vd dòng báo cáo lấy từ kế hoạch). */
   isLeadingLocked?: (row: TRow) => boolean;
+  /** (8) Cho gõ số người khi (9) trống (kế hoạch: chưa biết ai làm). */
+  allowManualWorkerCount?: boolean;
   /** Bọc giá trị ô khi xem (vd ô trống bấm để nhập ngay); không có = hiện giá trị. */
   renderFillable?: (
     row: TRow,
@@ -837,13 +852,41 @@ export const commonLeadingColumns = <TRow,>(
           render: (_, row) =>
             isEditable(row) ? (
               <Form.Item noStyle shouldUpdate>
-                {() =>
-                  countWorkerValues(
+                {() => {
+                  const named = countWorkerValues(
                     ctx.rowForm.getFieldValue("workers") as
                       | string[]
                       | undefined,
-                  )
-                }
+                  );
+                  // (9) trống: gõ số người (kế hoạch chưa biết ai làm, người có thể nghỉ hôm đó)
+                  if (named === 0 && ctx.allowManualWorkerCount) {
+                    return (
+                      <Form.Item
+                        name="workerCount"
+                        className="mb-0"
+                        rules={[
+                          {
+                            type: "integer",
+                            min: 1,
+                            max: 999,
+                            message: "1–999",
+                          },
+                        ]}
+                      >
+                        <InputNumber
+                          aria-label="Số người"
+                          min={1}
+                          max={999}
+                          precision={0}
+                          controls={false}
+                          placeholder="SL"
+                          className="w-full"
+                        />
+                      </Form.Item>
+                    );
+                  }
+                  return named || ctx.itemOf(row)?.manualWorkerCount || 0;
+                }}
               </Form.Item>
             ) : (
               ctx.itemOf(row)?.workerCount

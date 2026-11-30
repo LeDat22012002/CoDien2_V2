@@ -4,7 +4,8 @@ namespace Server.Modules.WorkReports.Entities;
 
 /// <summary>
 /// Phần chung của dòng kế hoạch (<see cref="WorkPlanItem"/>) và dòng báo cáo (<see cref="WorkReportItem"/>).
-/// Không phải entity riêng: mỗi lớp con có bảng riêng. Không lưu: số người (đếm Workers), tuần (theo form).
+/// Không phải entity riêng: mỗi lớp con có bảng riêng. Không lưu: số người (đếm Workers; chưa có tên thì
+/// <see cref="ManualWorkerCount"/>), tuần (theo form).
 /// </summary>
 public abstract class WorkItemBase<TWorker> : BaseEntity
     where TWorker : WorkItemWorkerBase
@@ -46,6 +47,12 @@ public abstract class WorkItemBase<TWorker> : BaseEntity
     /// cả tổ (bản chụp tên lúc lưu); Workers = nhân viên các tổ đó. Chỉ có nghĩa khi IsWholeUnit = true; rỗng = cả đơn vị.
     /// </summary>
     public List<WorkItemGroup> WholeGroups { get; set; } = [];
+
+    /// <summary>
+    /// (8) Số người nhập tay (30/11/2026): kế hoạch chưa biết ai làm (người có thể nghỉ hôm đó) nên chưa ghi tên ở (9).
+    /// Chỉ lưu khi (9) trống (không tên, không "Cả tổ"); có tên thì null và (8) đếm theo (9). Dòng báo cáo chép từ kế hoạch.
+    /// </summary>
+    public int? ManualWorkerCount { get; set; }
 
     /// <summary>
     /// (10) KTV phụ trách dòng: mặc định người nhập, chọn thêm kỹ sư được phân công tổ/kíp cùng làm.
