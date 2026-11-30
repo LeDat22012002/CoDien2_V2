@@ -19,7 +19,7 @@ public sealed record WorkReportExportData(
 
 /// <summary>
 /// Dựng file Excel theo form các xưởng đang dùng (mẫu X.CĐNĐ1): sheet TỔNG HỢP DỮ LIỆU, VẬT TƯ SỬ DỤNG, mỗi tổ/kíp
-/// 1 sheet. Báo cáo 18 cột (1)–(18); kế hoạch 12 cột (bỏ (12)–(17) của báo cáo, Ghi chú là (12)).
+/// 1 sheet. Báo cáo 18 cột (1)–(18); kế hoạch 14 cột: (1)–(11), (12) GPLV, (13) 5S, (14) Ghi chú (30/11/2026).
 /// Tiêu đề 1 dòng: "BÁO CÁO CÔNG VIỆC – TỔ … – XƯỞNG … – TUẦN 47 THÁNG 11 NĂM 2026".
 /// Ô ghi giá trị (khớp web); chỉ dòng tổng của Tổng hợp dùng SUM. Tổ/kíp chưa khóa: cột Ghi chú của Tổng hợp ghi "Chưa chốt".
 /// Không có sheet hướng dẫn nhập, dropdown: dữ liệu nhập trên web.
@@ -70,8 +70,15 @@ public static partial class WorkReportExcelBuilder
     [
         .. ReportColumns[..10],
         new("Giờ công thực hiện (phút)", "Theo kế hoạch", 31.1),
+        new("GPLV", null, 12),
+        new("5S", null, 22.6),
         new("Ghi chú", null, 37.4),
     ];
+
+    /// <summary>Kế hoạch: cột (12) GPLV, (13) 5S, (14) Ghi chú.</summary>
+    internal const int PlanWorkPermitColumn = 12;
+    internal const int PlanFiveSColumn = 13;
+    internal const int PlanNoteColumn = 14;
 
     public static byte[] Build(WorkReportExportData data)
     {
@@ -183,7 +190,9 @@ public static partial class WorkReportExcelBuilder
         {
             case WorkPlanItemDto plan:
                 SetNumber(sheet.Cell(row, 11), plan.PlannedMinutes);
-                sheet.Cell(row, 12).Value = plan.Note ?? string.Empty;
+                sheet.Cell(row, PlanWorkPermitColumn).Value = plan.WorkPermit ?? string.Empty;
+                sheet.Cell(row, PlanFiveSColumn).Value = plan.FiveS ?? string.Empty;
+                sheet.Cell(row, PlanNoteColumn).Value = plan.Note ?? string.Empty;
                 break;
             case WorkReportItemDto report:
                 SetNumber(sheet.Cell(row, 11), report.PlannedMinutes);

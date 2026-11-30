@@ -308,6 +308,10 @@ export interface WorkReportEditor {
 
 export interface WorkPlanItem extends WorkItemBase {
   plannedMinutes?: number | null;
+  /** (15) GPLV dự kiến: chép sang báo cáo làm giá trị mặc định. */
+  workPermit?: string | null;
+  /** (16) 5S dự kiến: chép sang báo cáo làm giá trị mặc định. */
+  fiveS?: string | null;
 }
 
 export interface WorkReportItem extends WorkItemBase {
@@ -329,6 +333,8 @@ export interface WorkReportItem extends WorkItemBase {
   workPermit?: string | null;
   fiveS?: string | null;
   explanation?: string | null;
+  /** Đã nhập phần thực hiện (12)(14)–(17); GPLV / 5S chép từ kế hoạch mà chưa sửa không tính. */
+  isResultEntered?: boolean;
   /** Việc kế hoạch không thực hiện: không tính giờ công báo cáo. */
   isCancelled: boolean;
   cancelReason?: string | null;
@@ -404,6 +410,11 @@ export interface WorkReportFilter {
   /** Chọn API /plan hoặc /report (không gửi lên Server). */
   phase: WorkReportPhase;
   unitId?: number;
+  /** Tab Tổng hợp: chỉ các tổ/kíp này (trống = tất cả). */
+  unitIds?: number[];
+  /** Tab Tổng hợp: chỉ dòng có cột (7) giao với [fromDate, toDate] (YYYY-MM-DD). */
+  fromDate?: string;
+  toDate?: string;
 }
 
 export interface WorkItemWorkerRequest {
@@ -432,6 +443,8 @@ interface WorkItemRequestBase {
 
 export interface PlanItemRequest extends WorkItemRequestBase {
   plannedMinutes?: number | null;
+  workPermit?: string | null;
+  fiveS?: string | null;
 }
 
 export interface UpdatePlanItemRequest extends PlanItemRequest {
@@ -537,6 +550,10 @@ export interface WorkReportSummaryRow {
   minutesByCategory: Record<string, number>;
   totalMinutes: number;
   capacityMinutes: number;
+  /** Công ngày (phút): HC 450, KIP ≈ 352,49; chỉ có khi lọc ngày. */
+  dailyCapacityMinutes?: number | null;
+  /** Số ngày làm trong khoảng lọc (HC bỏ Chủ nhật); null = cả tuần. */
+  capacityDays?: number | null;
   manpower: number;
   itemCount: number;
   status?: FormPhaseStatus | null;

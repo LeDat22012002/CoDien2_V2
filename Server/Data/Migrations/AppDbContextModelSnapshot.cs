@@ -1674,6 +1674,10 @@ namespace Server.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<string>("FiveS")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
@@ -1712,6 +1716,10 @@ namespace Server.Data.Migrations
 
                     b.Property<int>("WorkCategoryId")
                         .HasColumnType("int");
+
+                    b.Property<string>("WorkPermit")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.HasKey("Id");
 
@@ -1908,8 +1916,16 @@ namespace Server.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("PlanFiveS")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
                     b.Property<int?>("PlanItemId")
                         .HasColumnType("int");
+
+                    b.Property<string>("PlanWorkPermit")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<decimal?>("PlannedMinutes")
                         .HasPrecision(10, 2)

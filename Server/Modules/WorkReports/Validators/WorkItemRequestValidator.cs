@@ -47,6 +47,7 @@ public static class WorkItemRequestValidator
     {
         var errors = CollectCommon(request, week, laborType);
         CheckMinutes(errors, "plannedMinutes", request.PlannedMinutes, "Giờ công kế hoạch", required: true);
+        CheckPermitAndFiveS(errors, request.WorkPermit, request.FiveS);
         errors.ThrowIfInvalid();
     }
 
@@ -107,8 +108,18 @@ public static class WorkItemRequestValidator
             errors["resultPercent"] = ["Kết quả thực hiện từ 0 đến 100%."];
         }
 
-        // GPLV: chọn 1 trong 3 lựa chọn hoặc gõ chữ ngắn (cột DB 20 ký tự)
-        if (request.WorkPermit?.Length > WorkPermitValues.MaxLength)
+        CheckPermitAndFiveS(errors, request.WorkPermit, request.FiveS);
+
+        if (request.Explanation?.Length > ExplanationMaxLength)
+        {
+            errors["explanation"] = [$"Diễn giải tối đa {ExplanationMaxLength} ký tự."];
+        }
+    }
+
+    /// <summary>(15) GPLV: chọn 1 trong 3 lựa chọn hoặc gõ chữ ngắn (cột DB 20 ký tự); (16) 5S tối đa 255 ký tự.</summary>
+    private static void CheckPermitAndFiveS(Dictionary<string, string[]> errors, string? workPermit, string? fiveS)
+    {
+        if (workPermit?.Length > WorkPermitValues.MaxLength)
         {
             errors["workPermit"] =
             [
@@ -116,14 +127,9 @@ public static class WorkItemRequestValidator
             ];
         }
 
-        if (request.FiveS?.Length > FiveSMaxLength)
+        if (fiveS?.Length > FiveSMaxLength)
         {
             errors["fiveS"] = [$"5S tối đa {FiveSMaxLength} ký tự."];
-        }
-
-        if (request.Explanation?.Length > ExplanationMaxLength)
-        {
-            errors["explanation"] = [$"Diễn giải tối đa {ExplanationMaxLength} ký tự."];
         }
     }
 

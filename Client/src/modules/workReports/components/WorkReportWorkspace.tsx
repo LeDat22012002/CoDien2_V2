@@ -8,6 +8,7 @@ import {
 } from "@ant-design/icons";
 import {
   Button,
+  DatePicker,
   Empty,
   Segmented,
   Select,
@@ -16,7 +17,9 @@ import {
   Tooltip,
   Typography,
 } from "antd";
+import type { Dayjs } from "dayjs";
 import { useMemo, useState } from "react";
+import dayjs from "@/shared/utils/dayjs";
 import { useSearchParams } from "react-router";
 import { ErrorState } from "@/shared/components/ErrorState";
 import { ExportExcelButton } from "@/modules/workReports/components/ExportExcelButton";
@@ -58,6 +61,9 @@ const PARAMS = {
 type ParamKey = keyof typeof PARAMS;
 
 const TAB_KEYS: TabKey[] = ["grid", "summary", "materials", "units"];
+
+/** Nhãn thứ của tuần (thứ 2 → Chủ nhật) cho nút chọn nhanh 1 ngày ở ô lọc ngày thực hiện. */
+const WEEKDAY_LABELS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
 /**
  * - submit: trang kỹ sư /member/work-reports (quyền work-reports.submit), nhập tổ/kíp được phân công.
@@ -162,6 +168,13 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
   const unitFilter =
     unitFilterState.workshopId === workshopId ? unitFilterState.unitIds : [];
 
+  // Lọc theo cột (7) Thời gian thực hiện (tab Bảng công việc): giữ dòng có khoảng ngày giao với khoảng lọc.
+  // Gắn với tuần đang xem: đổi tuần thì bỏ lọc.
+  const [dateFilterState, setDateFilterState] = useState<{
+    weekId?: number;
+    range: [Dayjs, Dayjs] | null;
+  }>({ range: null });
+
   const workingWeeksQuery = useWorkingWeeks(workshopId);
   const workingWeek =
     phase === "REPORT"
@@ -183,6 +196,8 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
   const weekIndex = weeks.findIndex((week) => week.id === weekId);
   const selectedWeek =
     weeks[weekIndex] ?? (workingWeek?.id === weekId ? workingWeek : undefined);
+  const dateRange =
+    dateFilterState.weekId === weekId ? dateFilterState.range : null;
 
   // Cập nhật tức thì: tổ/kíp khác lưu / xóa / mở khóa → bảng, Tổng hợp, Vật tư tự làm mới; ai đang sửa dòng nào
   const presence = useWorkReportLiveUpdates(workshopId, weekId);
@@ -425,9 +440,10 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     </div>
   );
 
-  // Lọc tổ/kíp cạnh thanh tab (chỉ ở 2 tab có bảng theo tổ/kíp), không chiếm thêm 1 hàng
+  // Lọc tổ/kíp cạnh thanh tab (Bảng công việc, Tổng hợp, Vật tư xưởng), không chiếm thêm 1 hàng
   const unitFilterSelect =
-    (tab === "grid" || tab === "materials") && unitOptions.length > 1 ? (
+    (tab === "grid" || tab === "summary" || tab === "materials") &&
+    unitOptions.length > 1 ? (
       <Select
         mode="multiple"
         allowClear
@@ -441,6 +457,49 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
         optionFilterProp="label"
         maxTagCount="responsive"
         className="w-40 sm:w-64 lg:w-96"
+      />
+    ) : undefined;
+
+  // Lọc theo ngày thực hiện (7): chỉ chọn được ngày trong tuần đang xem
+  const weekStart = selectedWeek ? dayjs(selectedWeek.startDate) : undefined;
+  const weekEnd = selectedWeek ? dayjs(selectedWeek.endDate) : undefined;
+  // Dùng chung cho Bảng công việc và Tổng hợp (đổi tab vẫn giữ khoảng đang lọc)
+  const dateFilterPicker =
+    (tab === "grid" || tab === "summary") && selectedWeek ? (
+      <DatePicker.RangePicker
+        aria-label="Lọc theo ngày thực hiện"
+        placeholder={["Từ ngày", "Đến ngày"]}
+        format="DD/MM/YYYY"
+        allowClear
+        value={dateRange}
+        onChange={(values) =>
+          setDateFilterState({
+            weekId,
+            range:
+              values?.[0] && values[1]
+                ? [values[0].startOf("day"), values[1].startOf("day")]
+                : null,
+          })
+        }
+        defaultPickerValue={weekStart ? [weekStart, weekStart] : undefined}
+        disabledDate={(current) =>
+          !!weekStart &&
+          !!weekEnd &&
+          (current.isBefore(weekStart, "day") ||
+            current.isAfter(weekEnd, "day"))
+        }
+        presets={
+          weekStart
+            ? Array.from({ length: 7 }, (_, index) => {
+                const day = weekStart.add(index, "day");
+                return {
+                  label: `${WEEKDAY_LABELS[index]} ${day.format("DD/MM")}`,
+                  value: [day, day] as [Dayjs, Dayjs],
+                };
+              })
+            : undefined
+        }
+        className="w-56 sm:w-64"
       />
     ) : undefined;
 
@@ -469,8 +528,9 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     ) : undefined;
 
   const tabBarExtra =
-    unitFilterSelect || layoutToggle ? (
+    dateFilterPicker || unitFilterSelect || layoutToggle ? (
       <div className="flex items-center gap-2">
+        {dateFilterPicker}
         {unitFilterSelect}
         {layoutToggle}
       </div>
@@ -491,6 +551,14 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
       <WorkGridView
         grid={gridQuery.data}
         unitFilter={unitFilter}
+        dateRange={
+          dateRange
+            ? [
+                dateRange[0].format("YYYY-MM-DD"),
+                dateRange[1].format("YYYY-MM-DD"),
+              ]
+            : undefined
+        }
         layout={gridLayout}
       />
     );
@@ -518,7 +586,14 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
                 key: "summary",
                 label: "Tổng hợp",
                 children: filter ? (
-                  <WorkSummaryTable filter={filter} />
+                  <WorkSummaryTable
+                    filter={{
+                      ...filter,
+                      unitIds: unitFilter.length ? unitFilter : undefined,
+                      fromDate: dateRange?.[0].format("YYYY-MM-DD"),
+                      toDate: dateRange?.[1].format("YYYY-MM-DD"),
+                    }}
+                  />
                 ) : (
                   <Skeleton active />
                 ),

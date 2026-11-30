@@ -174,6 +174,64 @@ public static partial class WorkReportImportParser
     }
 
     /// <summary>Chữ hiển thị của khoảng ngày giống file mẫu (để so với web).</summary>
+    /// <summary>
+    /// Ngày bị Excel đảo ngày/tháng: máy cài kiểu ngày tháng/ngày/năm (Mỹ) gõ "1/12/2026" thì Excel lưu 12/01/2026.
+    /// Ô (7) / ngày sử dụng chứa 1 ngày hoặc khoảng ngày: ngày nào ngoài tuần mà đảo ngày ↔ tháng thì rơi vào tuần thì đổi lại.
+    /// Tuần chỉ 7 ngày nên không thể đoán nhầm. Trả chữ đã sửa (dd/MM/yyyy) hoặc null khi không cần sửa.
+    /// </summary>
+    public static string? FixSwappedDayMonth(string? text, WorkWeek week)
+    {
+        var raw = text?.Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            return null;
+        }
+
+        var parts = RangeSeparator().Split(raw).Where(x => x.Length > 0).ToArray();
+        if (parts.Length is not (1 or 2))
+        {
+            return null;
+        }
+
+        var dates = new DateOnly[parts.Length];
+        var fixedAny = false;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (!TryParseDate(parts[i], week, out var date))
+            {
+                return null;
+            }
+
+            if ((date < week.StartDate || date > week.EndDate) && TrySwapDayMonth(date, out var swapped)
+                && swapped >= week.StartDate && swapped <= week.EndDate)
+            {
+                date = swapped;
+                fixedAny = true;
+            }
+
+            dates[i] = date;
+        }
+
+        if (!fixedAny)
+        {
+            return null;
+        }
+
+        return dates.Length == 1 ? FormatDateRange(dates[0], dates[0]) : FormatDateRange(dates[0], dates[1]);
+    }
+
+    private static bool TrySwapDayMonth(DateOnly date, out DateOnly swapped)
+    {
+        swapped = default;
+        if (date.Day > 12 || date.Day == date.Month || date.Month > DateTime.DaysInMonth(date.Year, date.Day))
+        {
+            return false;
+        }
+
+        swapped = new DateOnly(date.Year, date.Day, date.Month);
+        return true;
+    }
+
     public static string FormatDateRange(DateOnly start, DateOnly end) =>
         start == end
             ? start.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)

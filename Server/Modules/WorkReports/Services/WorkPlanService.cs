@@ -55,17 +55,29 @@ public class WorkPlanService(
             return (forms, usedCategoryIds);
         }, cancellationToken);
 
-    public Task<WorkReportSummaryDto> GetSummaryAsync(WorkReportGridRequest request, CancellationToken cancellationToken) =>
-        formService.BuildSummaryAsync(
+    public Task<WorkReportSummaryDto> GetSummaryAsync(WorkReportGridRequest request, CancellationToken cancellationToken)
+    {
+        // Lọc ngày thực hiện: chỉ dòng có khoảng ngày giao với khoảng lọc, vật tư theo các dòng đó
+        var itemIds = new HashSet<int>();
+        return formService.BuildSummaryAsync(
             request,
             Phase,
-            async formIds => (await itemRepository.GetByFormIdsAsync(formIds, cancellationToken))
-                .Select(x => new SummaryEntry(x.WeeklyFormId, x.WorkCategoryId, x.PlannedMinutes ?? 0))
-                .ToList(),
+            async formIds =>
+            {
+                var items = (await itemRepository.GetByFormIdsAsync(formIds, cancellationToken))
+                    .Where(x => request.InDateRange(x.StartDate, x.EndDate))
+                    .ToList();
+                itemIds.UnionWith(items.Select(x => x.Id));
+                return items
+                    .Select(x => new SummaryEntry(x.WeeklyFormId, x.WorkCategoryId, x.PlannedMinutes ?? 0))
+                    .ToList();
+            },
             async formIds => (await materialRepository.GetByFormIdsAsync(formIds, cancellationToken))
+                .Where(x => !request.HasDateFilter || itemIds.Contains(x.WorkPlanItemId))
                 .Select(x => new SummaryMaterial(x.WeeklyFormId, x.MaterialCode, x.MaterialName))
                 .ToList(),
             cancellationToken);
+    }
 
     public async Task<WorkPlanItemDto> CreateAsync(int formId, PlanItemRequest request, CancellationToken cancellationToken)
     {
@@ -84,6 +96,8 @@ public class WorkPlanService(
             WeeklyFormId = formId,
             WorkCategoryId = category.Id,
             PlannedMinutes = request.PlannedMinutes,
+            WorkPermit = request.WorkPermit,
+            FiveS = request.FiveS,
             SortOrder = request.SortOrder
                         ?? await itemRepository.GetMaxSortOrderAsync(formId, cancellationToken) + WorkItemSupport.SortOrderStep,
         };
@@ -136,6 +150,8 @@ public class WorkPlanService(
         item.Engineers = engineers;
         item.WholeGroups = wholeGroups;
         item.PlannedMinutes = request.PlannedMinutes;
+        item.WorkPermit = request.WorkPermit;
+        item.FiveS = request.FiveS;
         item.SortOrder = request.SortOrder ?? item.SortOrder;
         itemRepository.PrepareConcurrentUpdate(item, clientRowVersion);
 
@@ -200,6 +216,11 @@ public class WorkPlanService(
     {
         WorkItemSupport.NormalizeCommon(request);
         request.PlannedMinutes = WorkItemSupport.RoundOrNull(request.PlannedMinutes);
+        request.FiveS = TextNormalizer.TrimToNull(request.FiveS);
+
+        // GPLV: cách viết tắt → 1 trong 3 lựa chọn; chữ khác giữ nguyên (validator kiểm tra độ dài)
+        WorkItemSupport.TryParseWorkPermit(request.WorkPermit, out var permit);
+        request.WorkPermit = permit;
     }
 
     private async Task<WorkPlanItemDto> ToDtoAsync(WorkPlanItem item, CancellationToken cancellationToken)

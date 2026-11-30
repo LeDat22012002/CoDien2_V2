@@ -227,7 +227,7 @@ const WorkshopSummaryTable = ({
           {workshop.unplannedItemCount > 0 && (
             <Typography.Text type="secondary">
               {" "}
-              ({count(workshop.unplannedItemCount)} phát sinh)
+              {/* ({count(workshop.unplannedItemCount)} phát sinh) */}
             </Typography.Text>
           )}
         </span>
@@ -274,7 +274,7 @@ const WorkshopSummaryTable = ({
       {unplannedTotal > 0 && (
         <Typography.Text type="secondary">
           {" "}
-          ({count(unplannedTotal)} phát sinh)
+          {/* ({count(unplannedTotal)} phát sinh) */}
         </Typography.Text>
       )}
     </span>,
@@ -342,15 +342,24 @@ const toDateParam = (date: Dayjs) => date.format("YYYY-MM-DD");
 export const PublicDashboardView = () => {
   const [, setSearchParams] = useSearchParams();
   const [period, setPeriod] = useState<DashboardPeriod>("WEEK");
+  // Mỗi kỳ giữ mốc riêng; trống = chưa chọn = hiện tại (đổi tab không kéo mốc của tab khác sang)
   /** Tuần đang xem (trống = tuần đang báo cáo). */
   const [weekId, setWeekId] = useState<number>();
-  /** Ngày đang xem (kỳ Ngày) / 1 ngày trong tháng đang xem (kỳ Tháng). */
-  const [date, setDate] = useState<Dayjs>(() => dayjs());
-  const dashboardQuery = usePublicDashboard({
-    period,
-    weekId,
-    date: toDateParam(date),
-  });
+  /** Ngày đang xem (trống = hôm nay). */
+  const [day, setDay] = useState<Dayjs>();
+  /** 1 ngày trong tháng đang xem (trống = tháng này). */
+  const [month, setMonth] = useState<Dayjs>();
+  const date = (period === "DAY" ? day : month) ?? dayjs();
+  /** Lùi / tiến ngày (kỳ Ngày) hoặc tháng (kỳ Tháng). */
+  const shiftDate = (update: (current: Dayjs) => Dayjs) =>
+    period === "DAY"
+      ? setDay((current) => update(current ?? dayjs()))
+      : setMonth((current) => update(current ?? dayjs()));
+  const dashboardQuery = usePublicDashboard(
+    period === "WEEK"
+      ? { period, weekId }
+      : { period, date: toDateParam(date) },
+  );
   const dashboard = dashboardQuery.data;
   const weeksQuery = useWorkWeeks(
     period === "WEEK" ? dashboard?.week?.isoYear : undefined,
@@ -360,23 +369,14 @@ export const PublicDashboardView = () => {
   const weekIndex = weeks.findIndex((week) => week.id === currentId);
   const text = PERIOD_TEXT[period];
 
-  // Đổi loại kỳ: giữ mốc thời gian đang xem (tuần → ngày/tháng lấy ngày đầu tuần; ngày/tháng → tuần tham chiếu)
-  const changePeriod = (value: DashboardPeriod) => {
-    if (value === "WEEK") {
-      setWeekId(dashboard?.week?.id);
-    } else if (period === "WEEK" && weekId !== undefined && dashboard) {
-      setDate(dayjs(dashboard.from));
-    }
-    setPeriod(value);
-  };
-
   const unit = period === "DAY" ? "day" : "month";
   const isCurrent =
     period === "WEEK" ? weekId === undefined : date.isSame(dayjs(), unit);
 
   const goCurrent = () => {
     if (period === "WEEK") setWeekId(undefined);
-    else setDate(dayjs());
+    else if (period === "DAY") setDay(undefined);
+    else setMonth(undefined);
   };
 
   const toolbar = (
@@ -385,7 +385,7 @@ export const PublicDashboardView = () => {
         aria-label="Xem theo"
         options={PERIOD_OPTIONS}
         value={period}
-        onChange={changePeriod}
+        onChange={setPeriod}
       />
       <div className="flex w-full min-w-0 items-center gap-1 sm:w-auto">
         <Tooltip title={text.previous}>
@@ -396,7 +396,7 @@ export const PublicDashboardView = () => {
             onClick={() =>
               period === "WEEK"
                 ? setWeekId(weeks[weekIndex - 1]?.id)
-                : setDate((current) => current.subtract(1, unit))
+                : shiftDate((current) => current.subtract(1, unit))
             }
           />
         </Tooltip>
@@ -419,7 +419,7 @@ export const PublicDashboardView = () => {
           <DatePicker
             aria-label="Chọn ngày"
             value={date}
-            onChange={(value) => setDate(value ?? dayjs())}
+            onChange={(value) => setDay(value ?? undefined)}
             format="DD/MM/YYYY"
             allowClear={false}
             className="min-w-0 flex-1 sm:w-44 sm:flex-none"
@@ -430,7 +430,7 @@ export const PublicDashboardView = () => {
             aria-label="Chọn tháng"
             picker="month"
             value={date}
-            onChange={(value) => setDate(value ?? dayjs())}
+            onChange={(value) => setMonth(value ?? undefined)}
             format="MM/YYYY"
             allowClear={false}
             className="min-w-0 flex-1 sm:w-44 sm:flex-none"
@@ -447,7 +447,7 @@ export const PublicDashboardView = () => {
             onClick={() =>
               period === "WEEK"
                 ? setWeekId(weeks[weekIndex + 1]?.id)
-                : setDate((current) => current.add(1, unit))
+                : shiftDate((current) => current.add(1, unit))
             }
           />
         </Tooltip>

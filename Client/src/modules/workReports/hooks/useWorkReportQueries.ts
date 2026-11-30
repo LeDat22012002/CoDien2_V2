@@ -174,7 +174,9 @@ export const usePublicDashboard = (query: DashboardQuery) =>
   useQuery({
     queryKey: WORK_REPORT_QUERY_KEYS.dashboard(query),
     queryFn: () => publicWorkReportsApi.getDashboard(query),
-    placeholderData: keepPreviousData,
+    // Giữ số liệu cũ khi chuyển tuần / ngày / tháng trong cùng 1 kỳ; đổi kỳ (Ngày ↔ Tuần ↔ Tháng) thì không hiện số của kỳ khác
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[3] === query.period ? previous : undefined,
   });
 
 // ===== Phạm vi, cấu hình =====

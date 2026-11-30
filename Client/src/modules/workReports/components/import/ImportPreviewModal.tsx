@@ -124,14 +124,22 @@ const itemFields = (isPlan: boolean): FieldDef<WorkReportImportItemRow>[] => [
   },
   { field: "plannedMinutes", title: "Giờ KH (11)", width: COLUMN_WIDTH.short },
   ...(isPlan
-    ? [
+    ? ([
+        // File mẫu phiên bản 3 (30/11/2026): kế hoạch thêm (12) GPLV, (13) 5S; Ghi chú thành (14)
+        { field: "workPermit", title: "GPLV (12)", width: COLUMN_WIDTH.short },
+        {
+          field: "fiveS",
+          title: "5S (13)",
+          width: COLUMN_WIDTH.code,
+          multiline: true,
+        },
         {
           field: "note",
-          title: "Ghi chú (12)",
+          title: "Ghi chú (14)",
           width: COLUMN_WIDTH.text,
           multiline: true,
-        } as FieldDef<WorkReportImportItemRow>,
-      ]
+        },
+      ] as FieldDef<WorkReportImportItemRow>[])
     : ([
         {
           field: "actualMinutes",

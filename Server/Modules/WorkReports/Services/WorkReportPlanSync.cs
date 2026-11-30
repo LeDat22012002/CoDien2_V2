@@ -10,6 +10,8 @@ namespace Server.Modules.WorkReports.Services;
 /// Đồng bộ kế hoạch → báo cáo của cùng form (tổ/kíp × tuần), chỉ khi báo cáo đang mở (từ 00:00 T2 tới hạn / mở khóa):
 /// - Mỗi dòng kế hoạch có đúng 1 dòng báo cáo (PlanItemId): tạo nếu chưa có (cấp mã báo cáo), cập nhật cột (3)–(11)
 ///   theo kế hoạch. Phần nhập ở báo cáo (12)–(18), trạng thái hủy giữ nguyên. Ghi chú chỉ chép lúc tạo.
+/// - (15) GPLV, (16) 5S của kế hoạch là giá trị mặc định của báo cáo: chép lúc tạo; kế hoạch đổi thì báo cáo đổi theo
+///   khi ô báo cáo chưa bị sửa (còn bằng giá trị đã chép lần trước: PlanWorkPermit / PlanFiveS).
 /// - Dòng kế hoạch đã xóa: dòng báo cáo chưa có số liệu thì xóa theo; đã có số liệu (dữ liệu cũ) thì thành việc phát sinh.
 /// - Vật tư kế hoạch: chép vật tư còn thiếu, cập nhật số lượng KH; vật tư kế hoạch đã xóa thì bỏ (đã nhập SL thực tế →
 ///   thành vật tư phát sinh).
@@ -31,13 +33,20 @@ public class WorkReportPlanSync(
     /// <summary>1 tiến trình IIS: tuần tự hóa để 2 request mở lưới cùng lúc không tạo trùng dòng.</summary>
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
-    /// <summary>Dòng báo cáo đã có số liệu nhập ở báo cáo (hoặc đã hủy).</summary>
-    public static bool HasReportData(WorkReportItem item) =>
-        item.IsCancelled
-        || item.ActualMinutes is not null
+    /// <summary>
+    /// Dòng báo cáo đã có số liệu nhập ở báo cáo (hoặc đã hủy). GPLV / 5S chép từ kế hoạch mà chưa sửa ở báo cáo
+    /// không tính.
+    /// </summary>
+    public static bool HasReportData(WorkReportItem item) => item.IsCancelled || HasEnteredResult(item);
+
+    /// <summary>
+    /// Đã nhập phần thực hiện (12)(14)–(17) ở báo cáo. GPLV / 5S còn bằng giá trị chép từ kế hoạch thì chưa tính là nhập.
+    /// </summary>
+    public static bool HasEnteredResult(WorkReportItem item) =>
+        item.ActualMinutes is not null
         || item.ResultPercent is not null
-        || item.WorkPermit is not null
-        || item.FiveS is not null
+        || !string.Equals(item.WorkPermit, item.PlanWorkPermit, StringComparison.Ordinal)
+        || !string.Equals(item.FiveS, item.PlanFiveS, StringComparison.Ordinal)
         || item.Explanation is not null;
 
     /// <summary>Đồng bộ các form có báo cáo đang mở; có thay đổi thì báo các trang đang xem báo cáo tải lại.</summary>
@@ -264,6 +273,20 @@ public class WorkReportPlanSync(
         Set(report.EndDate, plan.EndDate, v => report.EndDate = v);
         Set(report.IsWholeUnit, plan.IsWholeUnit, v => report.IsWholeUnit = v);
         Set(report.PlannedMinutes, plan.PlannedMinutes, v => report.PlannedMinutes = v);
+
+        // (15) GPLV, (16) 5S: giá trị mặc định từ kế hoạch; ô báo cáo đã sửa (khác giá trị chép lần trước) thì giữ
+        if (string.Equals(report.WorkPermit, report.PlanWorkPermit, StringComparison.Ordinal))
+        {
+            Set(report.WorkPermit, plan.WorkPermit, v => report.WorkPermit = v);
+        }
+
+        if (string.Equals(report.FiveS, report.PlanFiveS, StringComparison.Ordinal))
+        {
+            Set(report.FiveS, plan.FiveS, v => report.FiveS = v);
+        }
+
+        Set(report.PlanWorkPermit, plan.WorkPermit, v => report.PlanWorkPermit = v);
+        Set(report.PlanFiveS, plan.FiveS, v => report.PlanFiveS = v);
 
         if (!report.WholeGroups.Select(x => (x.OrgUnitId, x.Name))
                 .SequenceEqual(plan.WholeGroups.Select(x => (x.OrgUnitId, x.Name))))

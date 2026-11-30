@@ -30,8 +30,11 @@ public sealed record WorkReportTemplateData(
 public static class WorkReportTemplateLayout
 {
     /// <summary>Tăng khi đổi cấu trúc mẫu; file mẫu khác phiên bản bị từ chối khi nhập.</summary>
-    /// <remarks>2 (29/11/2026): bỏ dòng gợi ý KH, báo cáo thêm cột (19) Lý do hủy.</remarks>
-    public const int Version = 2;
+    /// <remarks>
+    /// 2 (29/11/2026): bỏ dòng gợi ý KH, báo cáo thêm cột (19) Lý do hủy.
+    /// 3 (30/11/2026): kế hoạch thêm (12) GPLV, (13) 5S, Ghi chú thành (14); ô ngày dạng chữ (Excel không tự đổi ngày/tháng).
+    /// </remarks>
+    public const int Version = 3;
 
     public const string FileType = "WORK_REPORT_IMPORT";
     public const string GuideSheetName = "HD NHẬP LIỆU";
@@ -56,8 +59,19 @@ public static class WorkReportTemplateLayout
     /// <summary>Báo cáo: cột (19) Lý do hủy (chỉ dòng lấy từ kế hoạch); kế hoạch không có.</summary>
     public const int ReportCancelReasonColumn = 19;
 
-    /// <summary>Số cột nhập của sheet tổ/kíp (không gồm cột ẩn): kế hoạch 12, báo cáo 19.</summary>
-    public static int UnitColumnCount(bool isPlan) => isPlan ? 12 : ReportCancelReasonColumn;
+    /// <summary>Kế hoạch: (12) GPLV, (13) 5S, (14) Ghi chú (từ phiên bản 3).</summary>
+    public const int PlanWorkPermitColumn = 12;
+    public const int PlanFiveSColumn = 13;
+    public const int PlanNoteColumn = 14;
+
+    /// <summary>Số cột nhập của sheet tổ/kíp (không gồm cột ẩn): kế hoạch 14, báo cáo 19.</summary>
+    public static int UnitColumnCount(bool isPlan) => isPlan ? PlanNoteColumn : ReportCancelReasonColumn;
+
+    /// <summary>
+    /// Định dạng chữ cho ô ngày: gõ "1/12/2026" được giữ nguyên chữ. Ô định dạng ngày / General thì Excel trên máy cài kiểu
+    /// tháng/ngày/năm tự đổi thành 12/01/2026.
+    /// </summary>
+    public const string TextFormat = "@";
 
     /// <summary>Số cột nhập của sheet vật tư (không gồm cột ẩn): kế hoạch 10, báo cáo 11.</summary>
     public static int MaterialColumnCount(bool isPlan) => isPlan ? 10 : 11;
@@ -200,8 +214,12 @@ public static partial class WorkReportExcelBuilder
         ApplyBorders(body);
         body.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
 
-        // Dropdown: (3) đầu mục; báo cáo: (15) GPLV. Gắn cả phần dưới bảng cho dòng người dùng chèn thêm
+        // Dropdown: (3) đầu mục; (15) GPLV báo cáo / (12) GPLV kế hoạch. Gắn cả phần dưới bảng cho dòng người dùng chèn thêm
         var validationEnd = lastRow + ValidationExtraRows;
+
+        // (7) Ngày: ô chữ cả phần dưới bảng (dòng chèn thêm) để Excel không đổi ngày/tháng
+        sheet.Range(WorkReportTemplateLayout.UnitDataStartRow, 7, validationEnd, 7).Style.NumberFormat.Format =
+            WorkReportTemplateLayout.TextFormat;
         if (lists.Categories is not null)
         {
             var categoryValidation = sheet.Range(WorkReportTemplateLayout.UnitDataStartRow + 1, 3, validationEnd, 3)
@@ -212,9 +230,9 @@ public static partial class WorkReportExcelBuilder
             categoryValidation.ErrorMessage = "Chọn đầu mục trong danh sách (BT-LV1, BT Phản ứng…).";
         }
 
-        if (!isPlan)
         {
-            var permit = sheet.Range(WorkReportTemplateLayout.UnitDataStartRow + 1, 15, validationEnd, 15)
+            var permitColumn = isPlan ? WorkReportTemplateLayout.PlanWorkPermitColumn : 15;
+            var permit = sheet.Range(WorkReportTemplateLayout.UnitDataStartRow + 1, permitColumn, validationEnd, permitColumn)
                 .CreateDataValidation();
             permit.List($"\"{string.Join(",", WorkPermitValues.All)}\"", true);
             permit.ErrorStyle = XLErrorStyle.Warning;
@@ -243,7 +261,8 @@ public static partial class WorkReportExcelBuilder
         sheet.Cell(row, 4).Value = item.Code;
         sheet.Cell(row, 5).Value = item.EquipmentCode ?? item.EquipmentName ?? string.Empty;
         sheet.Cell(row, 6).Value = item.Description;
-        WriteDates(sheet.Cell(row, 7), item.StartDate, item.EndDate);
+        // Ô chữ (không phải ô ngày) để người dùng sửa ngày không bị Excel đảo ngày/tháng
+        sheet.Cell(row, 7).Value = WorkReportImportParser.FormatDateRange(item.StartDate, item.EndDate);
         sheet.Cell(row, 9).Value = WorkersText(item);
         sheet.Cell(row, 10).Value = item.Engineers.Count > 0
             ? string.Join(", ", item.Engineers.Select(x => x.FullName))
@@ -253,7 +272,9 @@ public static partial class WorkReportExcelBuilder
         {
             case WorkPlanItemDto plan when isPlan:
                 SetNumber(sheet.Cell(row, 11), plan.PlannedMinutes);
-                sheet.Cell(row, 12).Value = plan.Note ?? string.Empty;
+                sheet.Cell(row, WorkReportTemplateLayout.PlanWorkPermitColumn).Value = plan.WorkPermit ?? string.Empty;
+                sheet.Cell(row, WorkReportTemplateLayout.PlanFiveSColumn).Value = plan.FiveS ?? string.Empty;
+                sheet.Cell(row, WorkReportTemplateLayout.PlanNoteColumn).Value = plan.Note ?? string.Empty;
                 break;
             case WorkReportItemDto report:
                 SetNumber(sheet.Cell(row, 11), report.PlannedMinutes);
@@ -306,6 +327,7 @@ public static partial class WorkReportExcelBuilder
         cells.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
         cells.Style.Alignment.WrapText = true;
         sheet.Cell(row, 6).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+        sheet.Cell(row, 7).Style.NumberFormat.Format = WorkReportTemplateLayout.TextFormat;
 
         // Ô tự tính: TT, Tổ thực hiện, Số người, Chênh lệch; Lý do hủy chỉ dòng từ kế hoạch (mặc định xám)
         foreach (var column in isPlan
@@ -407,7 +429,8 @@ public static partial class WorkReportExcelBuilder
                 sheet.Cell(row, noteColumn).Value = material.Note ?? string.Empty;
                 if (material.UsageDate is { } date)
                 {
-                    sheet.Cell(row, dateColumn).Value = date.ToDateTime(TimeOnly.MinValue);
+                    // Chữ dd/MM/yyyy (ô định dạng chữ): Excel không đảo ngày/tháng khi sửa
+                    sheet.Cell(row, dateColumn).Value = date.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
                 }
 
                 sheet.Cell(row, purposeColumn).Value = material.MaterialPurposeCode ?? string.Empty;
@@ -430,6 +453,10 @@ public static partial class WorkReportExcelBuilder
         var body = sheet.Range(WorkReportTemplateLayout.MaterialDataStartRow, 1, lastRow, lastColumn);
         ApplyBorders(body);
         body.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+
+        // Ngày sử dụng: ô chữ cả phần dưới bảng (dòng chèn thêm) để Excel không đổi ngày/tháng
+        sheet.Range(WorkReportTemplateLayout.MaterialDataStartRow, dateColumn, lastRow + ValidationExtraRows, dateColumn)
+            .Style.NumberFormat.Format = WorkReportTemplateLayout.TextFormat;
 
         if (lists.Purposes is not null)
         {
@@ -461,7 +488,7 @@ public static partial class WorkReportExcelBuilder
         sheet.Cell(row, engineerColumn).Style.Fill.BackgroundColor = ComputedFill;
         sheet.Cell(row, plannedColumn).Style.NumberFormat.Format = NumberFormat;
         sheet.Cell(row, actualColumn).Style.NumberFormat.Format = NumberFormat;
-        sheet.Cell(row, dateColumn).Style.NumberFormat.Format = DateFormat;
+        sheet.Cell(row, dateColumn).Style.NumberFormat.Format = WorkReportTemplateLayout.TextFormat;
         if (!isPlan)
         {
             // Báo cáo: số lượng kế hoạch chỉ xem
@@ -754,8 +781,18 @@ public static partial class WorkReportExcelBuilder
             ("- (7) Ngày thực hiện: 1 ngày (vd 18/11/2026) hoặc khoảng ngày (vd 16/11 – 18/11/2026), trong tuần đang nhập. Tổ hành chính: trong thứ 2 – thứ 7; làm Chủ nhật thì ghi riêng 1 ngày Chủ nhật.", false),
             ("- (9) Tên người thực hiện: cách nhau dấu phẩy, ghi đúng họ tên (xem sheet DS NHÂN SỰ: chuột phải tên sheet → Unhide); \"Cả tổ\" = cả tổ/kíp. Tên không khớp vẫn được nhập (đánh dấu để kiểm tra).", false),
             ("- (10) Tên KTV phụ trách: họ tên kỹ sư được phân công tổ/kíp (hoặc chính người nhập file), nhiều người cách nhau dấu phẩy; để trống = người nhập file.", false),
-            ("- (11) Giờ công theo kế hoạch: số phút, hoặc 8h (= số người × 8 × 60), hoặc công thức Excel (vd =(2*8*60)/5).", false),
+            // ("- (11) Giờ công theo kế hoạch: số phút, hoặc 8h (= số người × 8 × 60), hoặc công thức Excel (vd =(2*8*60)/5).", false),
+            ("- Ô ngày (cột (7), Ngày sử dụng vật tư) là ô chữ: gõ đúng ngày/tháng/năm (vd 1/12/2026 = ngày 1 tháng 12). Ngày lỡ bị Excel đổi ngày/tháng mà nằm ngoài tuần thì hệ thống tự đổi lại và báo ở bước xem trước.", false),
         };
+        if (isPlan)
+        {
+            lines.AddRange(
+            [
+                ("- (12) GPLV: chọn Có GPLV / Không cần GPLV / Chưa có GPLV (hoặc để trống). (13) 5S: ghi tự do. Hai cột này được chép sang báo cáo làm giá trị mặc định.", false),
+                ("- (14) Ghi chú: ghi tự do.", false),
+            ]);
+        }
+
         if (!isPlan)
         {
             lines.AddRange(

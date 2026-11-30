@@ -99,17 +99,31 @@ import { sumColumnWidths } from "@/modules/workReports/utils/sheetTableColumns";
 
 type Row = SheetRow<WorkReportItem, WeeklyReportForm>;
 
-
-/** Dòng báo cáo đã nhập phần thực hiện (12)(14)–(17) (ghi chú chép từ kế hoạch nên không tính). */
+/**
+ * Dòng báo cáo đã nhập phần thực hiện (12)(14)–(17) (ghi chú, GPLV, 5S chép từ kế hoạch không tính).
+ * Server tính sẵn isResultEntered; thiếu (Server cũ) thì tự tính như trước.
+ */
 const isFilled = (item: WorkReportItem) =>
-  item.actualMinutes != null ||
-  item.resultPercent != null ||
-  !!item.workPermit ||
-  !!item.fiveS ||
-  !!item.explanation;
+  item.isResultEntered ??
+  (item.actualMinutes != null ||
+    item.resultPercent != null ||
+    !!item.workPermit ||
+    !!item.fiveS ||
+    !!item.explanation);
 
-/** Ô trống của dòng chưa nhập: bấm (hoặc Enter) để nhập ngay. */
-const FillCell = ({ label, onFill }: { label: string; onFill: () => void }) => (
+/**
+ * Ô của dòng chưa nhập: bấm (hoặc Enter) để nhập ngay. value: giá trị mặc định chép từ kế hoạch (GPLV, 5S) hiện thay
+ * chữ "Nhập".
+ */
+const FillCell = ({
+  label,
+  onFill,
+  value,
+}: {
+  label: string;
+  onFill: () => void;
+  value?: string | null;
+}) => (
   <div
     role="button"
     tabIndex={0}
@@ -124,7 +138,13 @@ const FillCell = ({ label, onFill }: { label: string; onFill: () => void }) => (
     }}
     className="flex min-h-7 w-full cursor-text items-center justify-center rounded border border-dashed border-border text-text-secondary transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary focus-visible:border-primary focus-visible:outline-none"
   >
-    <span className="text-xs">Nhập</span>
+    {value ? (
+      <span className="whitespace-pre-wrap break-words px-1 text-text">
+        {value}
+      </span>
+    ) : (
+      <span className="text-xs">Nhập</span>
+    )}
   </div>
 );
 
@@ -620,6 +640,14 @@ export const ReportGridTable = ({
         <FillCell
           label={label}
           onFill={() => quickFill(row.form, row.item, field)}
+          // GPLV / 5S chép từ kế hoạch: hiện giá trị mặc định (vẫn bấm để nhập)
+          value={
+            field === "workPermit"
+              ? row.item.workPermit
+              : field === "fiveS"
+                ? row.item.fiveS
+                : undefined
+          }
         />
       );
     return display(item);

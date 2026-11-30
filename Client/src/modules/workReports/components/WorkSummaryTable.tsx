@@ -19,6 +19,12 @@ import type {
   WorkReportSummaryRow,
 } from "@/modules/workReports/types/workReports";
 
+/** "2026-12-02" → "02/12/2026". */
+const formatIsoDate = (value: string) => {
+  const [year, month, day] = value.slice(0, 10).split("-");
+  return `${day}/${month}/${year}`;
+};
+
 /** Cao vùng vẽ biểu đồ tròn khi đứng cạnh bảng. */
 const PIE_HEIGHT = 340;
 
@@ -60,7 +66,10 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
   const { containerRef, scrollY } = useTableScrollY();
   const hasTotalRow = !!summary && summary.rows.length > 0;
   /** Xem 1 tổ/kíp: biểu đồ nằm dưới bảng. */
-  const isUnitView = filter.unitId !== undefined || summary?.rows.length === 1;
+  const isUnitView =
+    filter.unitId !== undefined ||
+    filter.unitIds?.length === 1 ||
+    summary?.rows.length === 1;
 
   if (summaryQuery.isError && !summary) {
     return (
@@ -148,9 +157,14 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       render: (value: number, row) => (
         <Typography.Text
           title={
-            row.capacityMinutes
-              ? `Giờ công hiệu dụng: ${formatNumber(row.capacityMinutes, 2)} phút/tuần`
-              : undefined
+            !row.capacityMinutes
+              ? undefined
+              : row.capacityDays && row.dailyCapacityMinutes
+                ? // Lọc ngày: công ngày × số ngày làm (HC bỏ Chủ nhật)
+                  `Giờ công hiệu dụng: ${formatNumber(row.dailyCapacityMinutes, 2)} phút/ngày × ` +
+                  `${row.capacityDays} ngày = ${formatNumber(row.capacityMinutes, 2)} phút`
+                : `Giờ công hiệu dụng: ${formatNumber(row.capacityMinutes, 2)} phút` +
+                  (row.formId ? "/tuần" : "")
           }
         >
           {formatNumber(value, 2)}
@@ -184,6 +198,16 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       {summary && (
         <Typography.Text strong className="text-center">
           {summary.title}
+          {/* Đang lọc ngày thực hiện: số liệu chỉ gồm các dòng trong khoảng này */}
+          {filter.fromDate && filter.toDate && (
+            <Typography.Text type="secondary" className="font-normal">
+              {" "}
+              · Ngày thực hiện {formatIsoDate(filter.fromDate)}
+              {filter.toDate !== filter.fromDate
+                ? ` – ${formatIsoDate(filter.toDate)}`
+                : ""}
+            </Typography.Text>
+          )}
         </Typography.Text>
       )}
       <div

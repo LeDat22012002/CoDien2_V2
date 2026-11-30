@@ -66,6 +66,10 @@ const toGridParams = (filter: WorkReportFilter) => ({
   workshopId: filter.workshopId,
   weekId: filter.weekId,
   unitId: filter.unitId,
+  // Lọc của tab Tổng hợp: Id cách dấu phẩy (Server đọc UnitIds dạng chữ), khoảng ngày thực hiện
+  unitIds: filter.unitIds?.length ? filter.unitIds.join(",") : undefined,
+  fromDate: filter.fromDate,
+  toDate: filter.toDate,
 });
 
 // ===== Trang công khai /work-reports (không cần đăng nhập, chỉ xem mọi xưởng) =====
@@ -352,7 +356,10 @@ export const previewWorkReportImport = (
   body.append("workshopId", String(params.workshopId));
   body.append("weekId", String(params.weekId));
   body.append("phase", params.phase);
-  return httpPost<WorkReportImportPreview>("/work-reports/import/preview", body);
+  return httpPost<WorkReportImportPreview>(
+    "/work-reports/import/preview",
+    body,
+  );
 };
 
 /** Kiểm tra lại dữ liệu đã sửa ở màn xem trước (không ghi DB). */

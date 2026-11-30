@@ -1,6 +1,7 @@
 import { PlusOutlined } from "@ant-design/icons";
 import {
   App,
+  AutoComplete,
   ConfigProvider,
   Form,
   Table,
@@ -48,6 +49,7 @@ import {
   unitKey,
   useSheetEditor,
   useSheetRows,
+  wrapText,
   type RowFormValues,
   type SheetRow,
   type SheetSection,
@@ -57,6 +59,10 @@ import {
   SHEET_TABLE_CLASS,
   SHEET_TABLE_THEME,
 } from "@/modules/workReports/constants/sheetTable";
+import {
+  FIVE_S_SUGGESTIONS,
+  WORK_PERMIT_OPTIONS,
+} from "@/modules/workReports/constants/workReportOptions";
 import {
   useDeletePlanItem,
   useSavePlanItem,
@@ -130,6 +136,8 @@ export const PlanGridTable = ({
     editor.startEdit(form, item, {
       ...toCommonFormValues(item, form),
       plannedMinutes: item.plannedMinutes?.toString() ?? undefined,
+      workPermit: item.workPermit ?? null,
+      fiveS: item.fiveS ?? undefined,
     });
   };
 
@@ -155,6 +163,16 @@ export const PlanGridTable = ({
         2,
       ),
       latest: formatNumber(latest.plannedMinutes, 2),
+    },
+    {
+      label: "GPLV",
+      mine: values.workPermit ?? "",
+      latest: latest.workPermit ?? "",
+    },
+    {
+      label: "5S",
+      mine: values.fiveS?.trim() ?? "",
+      latest: latest.fiveS ?? "",
     },
   ];
 
@@ -185,6 +203,9 @@ export const PlanGridTable = ({
     const request: PlanItemRequest = {
       ...toCommonRequest(values, workCategoryId),
       plannedMinutes: planned,
+      // (15) GPLV, (16) 5S dự kiến: chép sang báo cáo làm giá trị mặc định
+      workPermit: values.workPermit ?? null,
+      fiveS: values.fiveS?.trim() || null,
     };
     try {
       if (editingItem) {
@@ -390,6 +411,61 @@ export const PlanGridTable = ({
         }),
       ],
     },
+    // (15) GPLV, (16) 5S dự kiến (30/11/2026): chép sang báo cáo làm giá trị mặc định
+    leaf({
+      title: headerTitle("GPLV", 15),
+      key: "workPermit",
+      width: 150,
+      align: "center",
+      render: (_, row) => {
+        if (isHeaderRow(row)) return null;
+        if (isEditingRow(row)) {
+          return (
+            <Form.Item
+              name="workPermit"
+              className="mb-0"
+              // Cột DB 20 ký tự: 3 lựa chọn hoặc chữ ngắn
+              rules={[{ max: 20, message: "Tối đa 20 ký tự" }]}
+            >
+              <AutoComplete
+                aria-label="Giấy phép làm việc"
+                allowClear
+                options={WORK_PERMIT_OPTIONS}
+                filterOption={(inputValue, option) =>
+                  String(option?.label ?? option?.value ?? "")
+                    .toLowerCase()
+                    .includes(inputValue.toLowerCase())
+                }
+              />
+            </Form.Item>
+          );
+        }
+        const item = itemOf(row);
+        return item ? wrapText(item.workPermit) : null;
+      },
+    }),
+    leaf({
+      title: headerTitle("5S", 16),
+      key: "fiveS",
+      width: 150,
+      align: "center",
+      render: (_, row) => {
+        if (isHeaderRow(row)) return null;
+        if (isEditingRow(row)) {
+          return (
+            <Form.Item
+              name="fiveS"
+              className="mb-0"
+              rules={[{ max: 255, message: "Tối đa 255 ký tự" }]}
+            >
+              <AutoComplete aria-label="5S" options={FIVE_S_SUGGESTIONS} />
+            </Form.Item>
+          );
+        }
+        const item = itemOf(row);
+        return item ? wrapText(item.fiveS) : null;
+      },
+    }),
     ...commonTrailingColumns(ctx),
     // Thao tác ở cuối, ghim phải; chỉ có khi có tổ/kíp đang nhập
     ...(canEditAny

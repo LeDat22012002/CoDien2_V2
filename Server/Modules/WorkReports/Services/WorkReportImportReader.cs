@@ -164,7 +164,9 @@ public static class WorkReportImportReader
 
             if (isPlan)
             {
-                item.Note = Text(sheet.Cell(row, 12));
+                item.WorkPermit = Text(sheet.Cell(row, WorkReportTemplateLayout.PlanWorkPermitColumn));
+                item.FiveS = Text(sheet.Cell(row, WorkReportTemplateLayout.PlanFiveSColumn));
+                item.Note = Text(sheet.Cell(row, WorkReportTemplateLayout.PlanNoteColumn));
             }
             else
             {
@@ -281,7 +283,10 @@ public static class WorkReportImportReader
         };
     }
 
-    /// <summary>Ô ngày: ô số có định dạng ngày (Excel lưu số ngày) cũng đổi ra dd/MM/yyyy.</summary>
+    /// <summary>
+    /// Ô ngày: ô số có định dạng ngày (Excel lưu số ngày) cũng đổi ra dd/MM/yyyy. Ngày bị Excel đảo ngày/tháng (máy kiểu
+    /// tháng/ngày/năm) được sửa ở bước kiểm tra (<see cref="WorkReportImportParser.FixSwappedDayMonth"/>), vì cần biết tuần.
+    /// </summary>
     private static string? DateText(IXLCell cell)
     {
         var value = ValueOf(cell);

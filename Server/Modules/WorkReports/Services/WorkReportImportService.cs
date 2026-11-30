@@ -505,6 +505,7 @@ public class WorkReportImportService(
 
         // "thiên" → "Huỳnh Đình Thiên": đổi tên viết tắt / chữ thường về họ tên đầy đủ trước khi so với web
         row.Workers = CanonicalWorkersText(row.Workers, state);
+        row.Dates = FixSwappedDates(row, row.Dates, lookup.Week);
 
         return row.Id is { } id
             ? EvaluateExistingItem(row, id, state, lookup)
@@ -791,6 +792,8 @@ public class WorkReportImportService(
             return SkipMaterial(row, "Bỏ qua theo lựa chọn của bạn.");
         }
 
+        row.UsageDate = FixSwappedDates(row, row.UsageDate, lookup.Week);
+
         WorkMaterialDto? web = null;
         if (row.Id is { } id)
         {
@@ -1007,6 +1010,23 @@ public class WorkReportImportService(
         return category;
     }
 
+    /// <summary>
+    /// Ngày bị Excel đảo ngày/tháng (máy cài kiểu tháng/ngày/năm: gõ 1/12/2026 → 12/01/2026): ngày ngoài tuần mà đảo lại
+    /// rơi vào tuần thì sửa, kèm cảnh báo để người dùng xem lại.
+    /// </summary>
+    private static string? FixSwappedDates(WorkReportImportRowBase row, string? text, WorkWeek week)
+    {
+        if (WorkReportImportParser.FixSwappedDayMonth(text, week) is not { } fixedText)
+        {
+            return text;
+        }
+
+        row.Warnings.Add(
+            $"Ngày \"{text!.Trim()}\" nằm ngoài tuần, đã hiểu là {fixedText} (Excel đổi ngày/tháng khi máy cài kiểu tháng/ngày/năm). " +
+            "Kiểm tra lại nếu sai.");
+        return fixedText;
+    }
+
     private static void ApplyDates(
         WorkItemRequestBase request, string? text, WorkWeek week, Dictionary<string, string[]> errors)
     {
@@ -1209,7 +1229,9 @@ public class WorkReportImportService(
         return ids.Distinct().ToList();
     }
 
-    /// <summary>(11)(12)(14)–(17): giờ công ("8h" = số người × 8 × 60), kết quả %, GPLV, 5S, diễn giải.</summary>
+    /// <summary>
+    /// (11)(12)(14)–(17): giờ công ("8h" = số người × 8 × 60), kết quả %, GPLV, 5S, diễn giải. Kế hoạch: (11), GPLV, 5S.
+    /// </summary>
     private static void ApplyMinutesAndResult(
         WorkItemRequestBase request,
         WorkReportImportItemRow source,
@@ -1237,6 +1259,11 @@ public class WorkReportImportService(
         {
             case PlanItemRequest plan:
                 plan.PlannedMinutes = Minutes("plannedMinutes", source.PlannedMinutes);
+
+                // (15) GPLV, (16) 5S dự kiến (30/11/2026): cách viết tắt → 1 trong 3 lựa chọn
+                WorkItemSupport.TryParseWorkPermit(source.WorkPermit, out var planPermit);
+                plan.WorkPermit = planPermit;
+                plan.FiveS = TextNormalizer.TrimToNull(source.FiveS);
                 break;
             case ReportItemRequest report:
                 if (includePlanned)
@@ -1343,6 +1370,8 @@ public class WorkReportImportService(
         {
             case WorkPlanItemDto plan:
                 values["plannedMinutes"] = WorkReportImportParser.FormatNumber(plan.PlannedMinutes);
+                values["workPermit"] = plan.WorkPermit;
+                values["fiveS"] = plan.FiveS;
                 break;
             case WorkReportItemDto report:
                 values["plannedMinutes"] = WorkReportImportParser.FormatNumber(report.PlannedMinutes);

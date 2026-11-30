@@ -23,6 +23,8 @@ public static class WorkItemMapper
     {
         var dto = Common<WorkPlanItemDto, WorkPlanItemWorker>(item, categories, employees, tt);
         dto.PlannedMinutes = item.PlannedMinutes;
+        dto.WorkPermit = item.WorkPermit;
+        dto.FiveS = item.FiveS;
         return dto;
     }
 
@@ -45,6 +47,7 @@ public static class WorkItemMapper
         dto.WorkPermit = item.WorkPermit;
         dto.FiveS = item.FiveS;
         dto.Explanation = item.Explanation;
+        dto.IsResultEntered = WorkReportPlanSync.HasEnteredResult(item);
         dto.IsCancelled = item.IsCancelled;
         dto.CancelReason = item.CancelReason;
         dto.CancelledAt = item.CancelledAt;

@@ -70,6 +70,12 @@ public class WorkPlanItemDto : WorkItemDtoBase
 {
     /// <summary>(11)</summary>
     public decimal? PlannedMinutes { get; set; }
+
+    /// <summary>(15) GPLV dự kiến.</summary>
+    public string? WorkPermit { get; set; }
+
+    /// <summary>(16) 5S dự kiến.</summary>
+    public string? FiveS { get; set; }
 }
 
 /// <summary>Dòng báo cáo.</summary>
@@ -108,6 +114,12 @@ public class WorkReportItemDto : WorkItemDtoBase
     public string? WorkPermit { get; set; }
     public string? FiveS { get; set; }
     public string? Explanation { get; set; }
+
+    /// <summary>
+    /// Đã nhập phần thực hiện (12)(14)–(17) ở báo cáo. GPLV / 5S chép từ kế hoạch mà chưa sửa không tính
+    /// (Client dùng để hiện ô "Nhập" hay nút sửa).
+    /// </summary>
+    public bool IsResultEntered { get; set; }
 }
 
 public class WorkItemWorkerDto
@@ -193,10 +205,15 @@ public class WorkItemWorkerRequest
     public string? DisplayName { get; set; }
 }
 
-/// <summary>Thêm dòng kế hoạch: thêm (11).</summary>
+/// <summary>Thêm dòng kế hoạch: thêm (11), (15) GPLV, (16) 5S.</summary>
 public class PlanItemRequest : WorkItemRequestBase
 {
     public decimal? PlannedMinutes { get; set; }
+
+    /// <summary>"Có GPLV" | "Không cần GPLV" | "Chưa có GPLV" | null (nhận cả cách viết tắt "co", "chưa có"…).</summary>
+    public string? WorkPermit { get; set; }
+
+    public string? FiveS { get; set; }
 }
 
 public class UpdatePlanItemRequest : PlanItemRequest

@@ -127,9 +127,22 @@ public class WorkReportSummaryRowDto
     public IReadOnlyDictionary<int, decimal> MinutesByCategory { get; init; } = new Dictionary<int, decimal>();
 
     public decimal TotalMinutes { get; init; }
+
+    /// <summary>
+    /// Giờ công hiệu dụng (phút) dùng quy đổi: không lọc ngày = cả tuần (HC 2.700, KIP 2.467,44); lọc ngày = công ngày ×
+    /// số ngày làm trong khoảng lọc (<see cref="DailyCapacityMinutes"/> × <see cref="CapacityDays"/>).
+    /// </summary>
     public decimal CapacityMinutes { get; init; }
 
-    /// <summary>Nhân lực quy đổi = tổng phút ÷ giờ công hiệu dụng/tuần (dòng tổng = cộng các dòng).</summary>
+    /// <summary>Công ngày (phút): HC = tuần ÷ 6 (450), KIP = tuần ÷ 7 (≈ 352,49). Dòng tổng để trống.</summary>
+    public decimal? DailyCapacityMinutes { get; init; }
+
+    /// <summary>
+    /// Số ngày làm trong khoảng lọc: HC bỏ Chủ nhật (chỉ chọn Chủ nhật = 1 ngày), KIP mọi ngày. Null = không lọc ngày.
+    /// </summary>
+    public int? CapacityDays { get; init; }
+
+    /// <summary>Nhân lực quy đổi = tổng phút ÷ giờ công hiệu dụng (cả tuần hoặc theo ngày lọc); dòng tổng = cộng các dòng.</summary>
     public decimal Manpower { get; init; }
 
     public int ItemCount { get; init; }
@@ -148,4 +161,31 @@ public class WorkReportGridRequest
 
     /// <summary>Chỉ lấy 1 đơn vị báo cáo.</summary>
     public int? UnitId { get; set; }
+
+    /// <summary>
+    /// Tổng hợp (30/11/2026): chỉ lấy các đơn vị này, Id cách dấu phẩy ("12,15"); trống = mọi đơn vị xem được.
+    /// </summary>
+    public string? UnitIds { get; set; }
+
+    /// <summary>Tổng hợp: chỉ cộng dòng có cột (7) (ngày bắt đầu → kết thúc) giao với [FromDate, ToDate]; trống = cả tuần.</summary>
+    public DateOnly? FromDate { get; set; }
+
+    public DateOnly? ToDate { get; set; }
+
+    /// <summary>Id đơn vị trong <see cref="UnitIds"/>; null = không lọc.</summary>
+    public IReadOnlySet<int>? ParseUnitIds()
+    {
+        var ids = (UnitIds ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(x => int.TryParse(x, out var id) ? id : 0)
+            .Where(x => x > 0)
+            .ToHashSet();
+        return ids.Count > 0 ? ids : null;
+    }
+
+    public bool HasDateFilter => FromDate is not null || ToDate is not null;
+
+    /// <summary>Dòng có khoảng ngày [start, end] giao với khoảng lọc (không lọc ngày → luôn true).</summary>
+    public bool InDateRange(DateOnly start, DateOnly end) =>
+        (FromDate is not { } from || end >= from) && (ToDate is not { } to || start <= to);
 }

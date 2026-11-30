@@ -254,6 +254,12 @@ public class WeeklyFormService(
         CancellationToken cancellationToken)
     {
         var contexts = await GetVisibleFormsAsync(request.WorkshopId, request.WeekId, phase, request.UnitId, cancellationToken);
+        // Lọc tổ/kíp (ô chọn ở tab Tổng hợp); lọc ngày thực hiện làm ở loadEntries / loadMaterials của từng giai đoạn
+        if (request.ParseUnitIds() is { } unitIds)
+        {
+            contexts = contexts.Where(x => unitIds.Contains(x.Form.WorkReportUnitId)).ToList();
+        }
+
         var formIds = contexts.Select(x => x.Form.Id).ToList();
 
         var entries = await loadEntries(formIds);
@@ -268,11 +274,13 @@ public class WeeklyFormService(
 
         var entriesByForm = entries.ToLookup(x => x.FormId);
         var materialsByForm = materials.ToLookup(x => x.FormId);
+        var week = await weekService.GetByIdAsync(request.WeekId, request.WorkshopId, cancellationToken);
 
         var rows = contexts.Select(context =>
         {
             var formEntries = entriesByForm[context.Form.Id].ToList();
             var total = formEntries.Sum(x => x.Minutes);
+            var capacity = SummaryCapacity.Of(context.Form, week, request);
             return new WorkReportSummaryRowDto
             {
                 FormId = context.Form.Id,
@@ -286,14 +294,15 @@ public class WeeklyFormService(
                     c => c.Id,
                     c => formEntries.Where(x => x.CategoryId == c.Id).Sum(x => x.Minutes)),
                 TotalMinutes = total,
-                CapacityMinutes = context.Form.CapacityMinutes,
-                Manpower = context.Form.CapacityMinutes > 0 ? Math.Round(total / context.Form.CapacityMinutes, 2) : 0,
+                CapacityMinutes = capacity.Minutes,
+                DailyCapacityMinutes = capacity.DailyMinutes,
+                CapacityDays = capacity.Days,
+                Manpower = capacity.Minutes > 0 ? Math.Round(total / capacity.Minutes, 2) : 0,
                 ItemCount = formEntries.Count,
                 Status = context.State.Status,
             };
         }).ToList();
 
-        var week = await weekService.GetByIdAsync(request.WeekId, request.WorkshopId, cancellationToken);
         var tree = await orgTreeProvider.GetAsync(cancellationToken);
         var workshopName = tree.GetName(request.WorkshopId);
 
@@ -571,4 +580,39 @@ public class WeeklyFormService(
         LabelMonth = dto.LabelMonth,
         LabelYear = dto.LabelYear,
     };
+}
+
+/// <summary>
+/// Giờ công hiệu dụng của 1 tổ/kíp ở Tổng hợp (30/11/2026). Không lọc ngày: cả tuần (chụp trong form).
+/// Lọc ngày: công ngày × số ngày làm trong khoảng lọc (cắt theo tuần):
+/// - HC làm thứ 2 → thứ 7: công ngày = tuần ÷ 6 (2.700 ÷ 6 = 450 = 7,5 × 60); ngày làm = ngày trong khoảng, bỏ Chủ nhật
+///   (chỉ chọn Chủ nhật = 1 ngày để vẫn quy đổi được việc làm Chủ nhật).
+/// - KIP trực 7 ngày: công ngày = tuần ÷ 7 (2.467,44 ÷ 7 ≈ 352,49); ngày làm = mọi ngày trong khoảng.
+/// Lọc trọn tuần ra lại đúng giờ công tuần.
+/// </summary>
+public readonly record struct SummaryCapacity(decimal Minutes, decimal? DailyMinutes, int? Days)
+{
+    public static SummaryCapacity Of(WeeklyForm form, WorkWeekDto week, WorkReportGridRequest request)
+    {
+        if (!request.HasDateFilter)
+        {
+            return new SummaryCapacity(form.CapacityMinutes, null, null);
+        }
+
+        var from = request.FromDate is { } f && f > week.StartDate ? f : week.StartDate;
+        var to = request.ToDate is { } t && t < week.EndDate ? t : week.EndDate;
+        var isShift = form.LaborType == LaborTypes.Shift;
+        var days = 0;
+        for (var day = from; day <= to; day = day.AddDays(1))
+        {
+            if (isShift || day.DayOfWeek != DayOfWeek.Sunday)
+            {
+                days++;
+            }
+        }
+
+        days = Math.Max(days, 1);
+        var daily = form.CapacityMinutes / (isShift ? 7 : 6);
+        return new SummaryCapacity(Math.Round(daily * days, 2), Math.Round(daily, 2), days);
+    }
 }

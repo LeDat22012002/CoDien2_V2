@@ -31,11 +31,20 @@ public class WorkReportItem : WorkItemBase<WorkReportItemWorker>
     /// <summary>(14) Kết quả thực hiện 0–100.</summary>
     public decimal? ResultPercent { get; set; }
 
-    /// <summary>(15) GPLV: "Có" | "Không" | null.</summary>
+    /// <summary>(15) GPLV: "Có GPLV" | "Không cần GPLV" | "Chưa có GPLV" | null (dữ liệu cũ "Có" / "Không").</summary>
     public string? WorkPermit { get; set; }
 
     /// <summary>(16) 5S (chữ).</summary>
     public string? FiveS { get; set; }
+
+    /// <summary>
+    /// GPLV của dòng kế hoạch đã chép sang lần đồng bộ gần nhất (30/11/2026). WorkPermit còn bằng giá trị này = chưa sửa ở
+    /// báo cáo → kế hoạch đổi thì đổi theo, không tính là "đã nhập số liệu"; khác = kỹ sư đã nhập ở báo cáo.
+    /// </summary>
+    public string? PlanWorkPermit { get; set; }
+
+    /// <summary>5S của dòng kế hoạch đã chép sang lần đồng bộ gần nhất (cùng quy tắc <see cref="PlanWorkPermit"/>).</summary>
+    public string? PlanFiveS { get; set; }
 
     /// <summary>(17) Diễn giải.</summary>
     public string? Explanation { get; set; }

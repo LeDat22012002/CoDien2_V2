@@ -81,22 +81,24 @@ public class WorkReportService(
             await formService.GetVisibleFormsAsync(request.WorkshopId, request.WeekId, Phase, request.UnitId, cancellationToken),
             cancellationToken);
 
-        // Dòng đã hủy không tính (cả giờ công, số dòng, vật tư)
-        var cancelledIds = new HashSet<int>();
+        // Dòng đã hủy không tính (cả giờ công, số dòng, vật tư). Lọc ngày thực hiện: chỉ dòng có khoảng ngày giao với
+        // khoảng lọc, vật tư theo các dòng đó
+        var countedIds = new HashSet<int>();
         return await formService.BuildSummaryAsync(
             request,
             Phase,
             async formIds =>
             {
-                var items = await itemRepository.GetByFormIdsAsync(formIds, cancellationToken);
-                cancelledIds.UnionWith(items.Where(x => x.IsCancelled).Select(x => x.Id));
+                var items = (await itemRepository.GetByFormIdsAsync(formIds, cancellationToken))
+                    .Where(x => WorkItemMapper.IsCounted(x) && request.InDateRange(x.StartDate, x.EndDate))
+                    .ToList();
+                countedIds.UnionWith(items.Select(x => x.Id));
                 return items
-                    .Where(WorkItemMapper.IsCounted)
                     .Select(x => new SummaryEntry(x.WeeklyFormId, x.WorkCategoryId, WorkItemMapper.EffectiveActualMinutes(x)))
                     .ToList();
             },
             async formIds => (await materialRepository.GetByFormIdsAsync(formIds, cancellationToken))
-                .Where(x => !cancelledIds.Contains(x.WorkReportItemId))
+                .Where(x => countedIds.Contains(x.WorkReportItemId))
                 .Select(x => new SummaryMaterial(x.WeeklyFormId, x.MaterialCode, x.MaterialName))
                 .ToList(),
             cancellationToken);
