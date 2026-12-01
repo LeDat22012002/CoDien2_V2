@@ -1,6 +1,12 @@
-import { Empty, Table, Typography, type TableColumnsType } from "antd";
+import {
+  Empty,
+  Table,
+  Tooltip,
+  Typography,
+  theme,
+  type TableColumnsType,
+} from "antd";
 import { ErrorState } from "@/shared/components/ErrorState";
-import { COLUMN_WIDTH } from "@/shared/constants/tableColumns";
 import { useTableScrollY } from "@/shared/hooks/useTableScrollY";
 import { EMPTY_TEXT, formatNumber } from "@/shared/utils/format";
 import {
@@ -18,11 +24,24 @@ import type {
   WorkReportSummary,
   WorkReportSummaryRow,
 } from "@/modules/workReports/types/workReports";
+// import { attendanceDayLabel } from "@/modules/workReports/utils/attendanceText";
 
 /** "2026-12-02" → "02/12/2026". */
 const formatIsoDate = (value: string) => {
   const [year, month, day] = value.slice(0, 10).split("-");
   return `${day}/${month}/${year}`;
+};
+
+/** Chỉ khi vượt: nhân lực quy đổi theo giờ công > nhân lực theo số nhân sự thực tế (quân số − vắng). */
+const manpowerTooltip = (row: WorkReportSummaryRow) => {
+  const attendance = row.attendance;
+  if (!attendance?.isOverloaded || attendance.averagePresent == null)
+    return undefined;
+  const present =
+    attendance.days.length === 1
+      ? (attendance.days[0].present ?? attendance.averagePresent)
+      : attendance.averagePresent;
+  return `Nhân lực quy đổi theo giờ công (${formatNumber(attendance.manpower, 2)}) lớn hơn nhân lực theo số nhân sự thực tế (${formatNumber(present, 2)}).`;
 };
 
 /** Cao vùng vẽ biểu đồ tròn khi đứng cạnh bảng. */
@@ -44,6 +63,19 @@ const categorySlices = (summary: WorkReportSummary): ShareSlice[] =>
         : OTHER_COLOR,
   }));
 
+/**
+ * Độ rộng cột (px), thu gọn để thấy được nhiều đầu mục: tiêu đề dài (Số đầu mã VT, Nhân lực quy đổi) xuống 2 dòng.
+ */
+const WIDTH = {
+  tt: 44,
+  unit: 150,
+  engineers: 150,
+  materialCount: 64,
+  category: 72,
+  total: 80,
+  manpower: 76,
+} as const;
+
 /** Cao dòng Tổng cộng (bảng size small): khi scroll.y, Table.Summary fixed nằm ngoài thân bảng nên trừ ra. */
 const SUMMARY_ROW_HEIGHT = 40;
 
@@ -61,6 +93,7 @@ interface WorkSummaryTableProps {
  */
 export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
   const summaryQuery = useWorkReportSummary(filter);
+  const { token } = theme.useToken();
   const summary = summaryQuery.data;
   // Thân bảng cao hết phần còn lại của tab (div bọc Table flex-1 trong nội dung tab)
   const { containerRef, scrollY } = useTableScrollY();
@@ -85,7 +118,7 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       title: "TT",
       dataIndex: "orderLabel",
       key: "orderLabel",
-      width: COLUMN_WIDTH.index,
+      width: WIDTH.tt,
       align: "center",
       fixed: "left",
     },
@@ -93,7 +126,7 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       title: "Tổ/kíp",
       dataIndex: "unitName",
       key: "unitName",
-      width: COLUMN_WIDTH.text,
+      width: WIDTH.unit,
       fixed: "left",
       render: (value: string) => (
         <Typography.Text ellipsis={{ tooltip: value }}>{value}</Typography.Text>
@@ -104,7 +137,7 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       dataIndex: "engineerNames",
       key: "engineerNames",
       fixed: "left",
-      width: COLUMN_WIDTH.name,
+      width: WIDTH.engineers,
       responsive: ["md"],
       render: (value?: string | null) =>
         value ? (
@@ -119,21 +152,19 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       title: "Số đầu mã VT",
       dataIndex: "materialCodeCount",
       key: "materialCodeCount",
-      width: COLUMN_WIDTH.number,
+      width: WIDTH.materialCount,
       align: "center",
       render: (value: number) => formatNumber(value),
     },
     ...(summary?.columns ?? []).map((category) => ({
+      // Mã đầu mục dài (vd "BT Phản ứng") xuống dòng thay vì cắt "…"; rê chuột xem tên đầy đủ
       title: (
-        <Typography.Text
-          ellipsis={{ tooltip: category.name }}
-          className="font-medium"
-        >
+        <span title={category.name} className="font-medium">
           {category.code}
-        </Typography.Text>
+        </span>
       ),
       key: `category-${category.id}`,
-      width: 110,
+      width: WIDTH.category,
       align: "center" as const,
       render: (_: unknown, row: WorkReportSummaryRow) =>
         formatNumber(row.minutesByCategory[String(category.id)] ?? 0),
@@ -142,7 +173,7 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       title: "Tổng (phút)",
       dataIndex: "totalMinutes",
       key: "totalMinutes",
-      width: COLUMN_WIDTH.number,
+      width: WIDTH.total,
       align: "center",
       render: (value: number) => (
         <span className="font-semibold">{formatNumber(value)}</span>
@@ -152,23 +183,23 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       title: "Nhân lực quy đổi",
       dataIndex: "manpower",
       key: "manpower",
-      width: COLUMN_WIDTH.number,
+      width: WIDTH.manpower,
       align: "center",
+      // Báo cáo: quy đổi vượt số người có mặt (quân số − vắng, tab Nhân sự tổ) → nền đỏ
+      onCell: (row) => ({
+        style: row.attendance?.isOverloaded
+          ? { background: token.colorErrorBg }
+          : undefined,
+      }),
       render: (value: number, row) => (
-        <Typography.Text
-          title={
-            !row.capacityMinutes
-              ? undefined
-              : row.capacityDays && row.dailyCapacityMinutes
-                ? // Lọc ngày: công ngày × số ngày làm (HC bỏ Chủ nhật)
-                  `Giờ công hiệu dụng: ${formatNumber(row.dailyCapacityMinutes, 2)} phút/ngày × ` +
-                  `${row.capacityDays} ngày = ${formatNumber(row.capacityMinutes, 2)} phút`
-                : `Giờ công hiệu dụng: ${formatNumber(row.capacityMinutes, 2)} phút` +
-                  (row.formId ? "/tuần" : "")
-          }
-        >
-          {formatNumber(value, 2)}
-        </Typography.Text>
+        <Tooltip title={manpowerTooltip(row)}>
+          <Typography.Text
+            type={row.attendance?.isOverloaded ? "danger" : undefined}
+            strong={row.attendance?.isOverloaded}
+          >
+            {formatNumber(value, 2)}
+          </Typography.Text>
+        </Tooltip>
       ),
     },
     // {
@@ -235,7 +266,8 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
             pagination={false}
             tableLayout="fixed"
             scroll={{ x: scrollX, y: bodyHeight }}
-            className="[&_.ant-table-cell]:whitespace-nowrap"
+            // Ô dữ liệu 1 dòng; tiêu đề cột được xuống dòng (cột hẹp); đệm ô gọn hơn
+            className="[&_td.ant-table-cell]:whitespace-nowrap [&_th.ant-table-cell]:leading-tight [&_.ant-table-cell]:px-1.5!"
             locale={{
               emptyText: (
                 <Empty
@@ -277,13 +309,25 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
                     <Table.Summary.Cell
                       index={5 + summary.columns.length}
                       align="center"
+                      className={
+                        summary.total.attendance?.isOverloaded
+                          ? "text-error"
+                          : undefined
+                      }
                     >
-                      {formatNumber(summary.total.manpower, 2)}
+                      <Tooltip title={manpowerTooltip(summary.total)}>
+                        <span
+                          className="cursor-help rounded px-1.5 py-0.5"
+                          style={
+                            summary.total.attendance?.isOverloaded
+                              ? { background: token.colorErrorBg }
+                              : undefined
+                          }
+                        >
+                          {formatNumber(summary.total.manpower, 2)}
+                        </span>
+                      </Tooltip>
                     </Table.Summary.Cell>
-                    <Table.Summary.Cell
-                      index={6 + summary.columns.length}
-                      align="center"
-                    />
                   </Table.Summary.Row>
                 </Table.Summary>
               ) : null

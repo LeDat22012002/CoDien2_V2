@@ -20,6 +20,7 @@ public static class WorkReportsModule
         services.AddScoped<IWorkReportItemRepository, WorkReportItemRepository>();
         services.AddScoped<IWorkPlanMaterialRepository, WorkPlanMaterialRepository>();
         services.AddScoped<IWorkReportMaterialRepository, WorkReportMaterialRepository>();
+        services.AddScoped<IWorkReportAbsenceRepository, WorkReportAbsenceRepository>();
 
         // Scoped: cây đơn vị và phạm vi người gọi chỉ tính 1 lần mỗi request
         services.AddScoped<IOrgTreeProvider, OrgTreeProvider>();
@@ -41,6 +42,7 @@ public static class WorkReportsModule
         services.AddScoped<IWorkerOptionService, WorkerOptionService>();
         services.AddScoped<IWorkPlanService, WorkPlanService>();
         services.AddScoped<IWorkReportService, WorkReportService>();
+        services.AddScoped<IWorkReportAttendanceService, WorkReportAttendanceService>();
         services.AddScoped<IWorkReportDashboardService, WorkReportDashboardService>();
         services.AddScoped<IWorkReportExportService, WorkReportExportService>();
         services.AddScoped<IWorkReportImportService, WorkReportImportService>();

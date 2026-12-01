@@ -156,6 +156,15 @@ public class WorkerOptionDto
     public int? GroupOrgUnitId { get; set; }
 
     public string? GroupName { get; set; }
+
+    /// <summary>
+    /// Có startDate (01/12/2026): người vắng mọi ngày làm trong khoảng của dòng (tab Nhân sự tổ) → Client ẩn khỏi danh
+    /// sách chọn.
+    /// </summary>
+    public bool IsAbsent { get; set; }
+
+    /// <summary>Ngày vắng của người này trong khoảng của dòng.</summary>
+    public IReadOnlyList<DateOnly> AbsentDates { get; set; } = [];
 }
 
 // ===== Request =====
@@ -284,6 +293,11 @@ public class WorkerOptionFilterRequest
 
     /// <summary>Tìm theo họ tên / mã NV, không phân biệt dấu.</summary>
     public string? Keyword { get; set; }
+
+    /// <summary>Khoảng ngày của dòng đang sửa: có thì đánh dấu người vắng (IsAbsent, AbsentDates).</summary>
+    public DateOnly? StartDate { get; set; }
+
+    public DateOnly? EndDate { get; set; }
 }
 
 // ===== Giá trị cố định =====

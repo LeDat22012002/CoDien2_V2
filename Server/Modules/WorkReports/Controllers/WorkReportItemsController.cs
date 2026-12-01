@@ -23,8 +23,27 @@ namespace Server.Modules.WorkReports.Controllers;
 public class WorkReportItemsController(
     IWorkReportService reportService,
     IWorkReportMaterialService materialService,
-    IWeeklyFormService formService) : ControllerBase
+    IWeeklyFormService formService,
+    IWorkReportAttendanceService attendanceService) : ControllerBase
 {
+    /// <summary>Tab "Nhân sự tổ": nhân sự từng tổ/kíp, ngày vắng, có mặt so với nhân lực quy đổi theo ngày / tuần.</summary>
+    [HttpGet("attendance")]
+    public async Task<ActionResult<ApiResponse<WorkReportAttendanceSheetDto>>> GetAttendance(
+        [FromQuery] WorkReportAttendanceRequest request, CancellationToken cancellationToken)
+    {
+        var result = await attendanceService.GetSheetAsync(request, cancellationToken);
+        return Ok(ApiResponse<WorkReportAttendanceSheetDto>.Ok(result));
+    }
+
+    /// <summary>Tick / bỏ tick vắng cả ngày 1 người của tổ/kíp (quyền sửa báo cáo, báo cáo đang mở).</summary>
+    [HttpPut("forms/{formId:int}/absences")]
+    public async Task<ActionResult<ApiResponse<object>>> SetAbsence(
+        int formId, SetWorkAbsenceRequest request, CancellationToken cancellationToken)
+    {
+        await attendanceService.SetAbsenceAsync(formId, request, cancellationToken);
+        return Ok(ApiResponse.Ok(request.IsAbsent ? "Đã đánh vắng." : "Đã bỏ vắng."));
+    }
+
     [HttpGet("grid")]
     public async Task<ActionResult<ApiResponse<WorkGridDto<WeeklyReportFormDto>>>> GetGrid(
         [FromQuery] WorkReportGridRequest request, CancellationToken cancellationToken)

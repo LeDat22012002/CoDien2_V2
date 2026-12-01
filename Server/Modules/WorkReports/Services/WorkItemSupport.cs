@@ -24,7 +24,8 @@ public class WorkItemSupport(
     IEmployeeService employeeService,
     IEquipmentService equipmentService,
     IWorkerOptionService workerOptionService,
-    IWorkReportUnitRepository unitRepository)
+    IWorkReportUnitRepository unitRepository,
+    IWorkReportAbsenceRepository absenceRepository)
 {
     private const int MaxEngineers = 20;
     public const int SortOrderStep = 10;
@@ -67,7 +68,51 @@ public class WorkItemSupport(
             });
         }
 
+        // "Cả tổ" trừ người vắng (tab Nhân sự tổ) mọi ngày làm trong khoảng của dòng
+        if (request.StartDate is { } start)
+        {
+            var present = await ExcludeAbsentAsync(
+                members.Select(x => (x.EmployeeId, x.FullName)).ToList(), start, request.EndDate ?? start,
+                form.LaborType, cancellationToken);
+            if (present.Count == 0)
+            {
+                throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
+                {
+                    ["workers"] = ["Cả tổ đều vắng trong ngày của dòng này (tab Nhân sự tổ). Hãy bỏ tick vắng hoặc chọn người khác."],
+                });
+            }
+
+            return present.Select(x => ((int?)x.EmployeeId, x.FullName)).ToList();
+        }
+
         return members.Select(x => ((int?)x.EmployeeId, x.FullName)).ToList();
+    }
+
+    /// <summary>Bỏ người vắng mọi ngày làm của khoảng [start, end] (vắng 1 ngày trong khoảng nhiều ngày vẫn giữ).</summary>
+    public async Task<IReadOnlyList<(int EmployeeId, string FullName)>> ExcludeAbsentAsync(
+        IReadOnlyList<(int EmployeeId, string FullName)> members, DateOnly start, DateOnly end, string laborType,
+        CancellationToken cancellationToken)
+    {
+        if (members.Count == 0 || end < start)
+        {
+            return members;
+        }
+
+        var absences = await absenceRepository.GetByEmployeesAsync(
+            members.Select(x => x.EmployeeId).Distinct().ToList(), start, end, cancellationToken);
+        if (absences.Count == 0)
+        {
+            return members;
+        }
+
+        var isShift = WorkAttendanceCalculator.IsShift(laborType);
+        var byEmployee = absences
+            .GroupBy(x => x.EmployeeId)
+            .ToDictionary(x => x.Key, x => (IReadOnlySet<DateOnly>)x.Select(a => a.AbsenceDate).ToHashSet());
+        return members
+            .Where(x => !byEmployee.TryGetValue(x.EmployeeId, out var dates)
+                        || !WorkAttendanceCalculator.IsAbsentWholeRange(dates, start, end, isShift))
+            .ToList();
     }
 
     /// <summary>"Cả tổ" theo từng tổ: bản chụp tên các tổ được chọn (không phải "Cả tổ" hoặc cả đơn vị → rỗng).</summary>

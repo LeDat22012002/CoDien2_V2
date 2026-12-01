@@ -30,6 +30,8 @@ import {
   getMyWorkReportScope,
   getWorkCategories,
   getWorkerOptions,
+  getWorkReportAttendance,
+  setWorkAbsence,
   getWorkingWeeks,
   getWorkGrid,
   getWorkReportSetting,
@@ -62,6 +64,7 @@ import type {
   MaterialPurposeRequest,
   PlanItemRequest,
   ReportItemRequest,
+  SetWorkAbsenceRequest,
   UpdatePlanItemRequest,
   UpdateReportItemRequest,
   UpdateWorkReportUnitRequest,
@@ -69,6 +72,7 @@ import type {
   WorkCategoryRequest,
   WorkerOptionScope,
   WorkGrid,
+  WorkAttendanceFilter,
   WorkMaterialRequest,
   WorkReportFilter,
   WorkReportPhase,
@@ -141,7 +145,21 @@ export const WORK_REPORT_QUERY_KEYS = {
     unitId?: number,
     scope?: WorkerOptionScope,
     keyword?: string,
-  ) => ["workReports", "workerOptions", unitId, scope, keyword] as const,
+    startDate?: string,
+    endDate?: string,
+  ) =>
+    [
+      "workReports",
+      "workerOptions",
+      unitId,
+      scope,
+      keyword,
+      startDate,
+      endDate,
+    ] as const,
+  /** Tab Nhân sự tổ (dưới "data": tick vắng ở máy khác → tự tải lại). */
+  attendance: (filter?: WorkAttendanceFilter) =>
+    ["workReports", "data", "attendance", filter] as const,
   equipmentOptions: (keyword: string) =>
     ["workReports", "equipmentOptions", keyword] as const,
   /** Gốc ['workReports', 'materialOptions'] được trang Danh mục vật tư làm mới sau khi thêm/sửa/xóa. */
@@ -449,6 +467,22 @@ export const useWorkReportSummary = (filter: WorkReportFilter | undefined) => {
   });
 };
 
+/** Tab Nhân sự tổ (báo cáo): trang công khai gọi API chỉ xem. */
+export const useWorkReportAttendance = (
+  filter: WorkAttendanceFilter | undefined,
+) => {
+  const isPublic = useIsPublicWorkReport();
+  return useQuery({
+    queryKey: [...WORK_REPORT_QUERY_KEYS.attendance(filter), isPublic],
+    queryFn: () =>
+      (isPublic ? publicWorkReportsApi.getAttendance : getWorkReportAttendance)(
+        filter as WorkAttendanceFilter,
+      ),
+    enabled: filter !== undefined,
+    placeholderData: keepPreviousData,
+  });
+};
+
 export const useWorkshopMaterials = (filter: WorkReportFilter | undefined) => {
   const isPublic = useIsPublicWorkReport();
   return useQuery({
@@ -485,14 +519,25 @@ export const useWorkerOptions = (
   unitId: number | undefined,
   scope: WorkerOptionScope,
   keyword: string,
+  /** Khoảng ngày của dòng (yyyy-MM-dd): đánh dấu người vắng. */
+  startDate?: string,
+  endDate?: string,
 ) =>
   useQuery({
-    queryKey: WORK_REPORT_QUERY_KEYS.workerOptions(unitId, scope, keyword),
+    queryKey: WORK_REPORT_QUERY_KEYS.workerOptions(
+      unitId,
+      scope,
+      keyword,
+      startDate,
+      endDate,
+    ),
     queryFn: () =>
       getWorkerOptions({
         unitId: unitId as number,
         scope,
         keyword: keyword || undefined,
+        startDate,
+        endDate: startDate ? endDate : undefined,
       }),
     enabled: unitId !== undefined,
     staleTime: 5 * 60_000,
@@ -529,6 +574,29 @@ export const useLookupMaterialByCode = () => {
 };
 
 const useInvalidateData = () => useInvalidate(WORK_REPORT_QUERY_KEYS.data);
+
+/**
+ * Tick / bỏ tick vắng: tải lại dữ liệu tuần (Nhân sự tổ, lưới, Tổng hợp) và danh sách chọn người (ẩn người vắng).
+ */
+export const useSetWorkAbsence = () => {
+  const invalidate = useInvalidateData();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      formId,
+      request,
+    }: {
+      formId: number;
+      request: SetWorkAbsenceRequest;
+    }) => setWorkAbsence(formId, request),
+    onSettled: () => {
+      invalidate();
+      queryClient.invalidateQueries({
+        queryKey: ["workReports", "workerOptions"],
+      });
+    },
+  });
+};
 
 // ===== Dòng kế hoạch =====
 

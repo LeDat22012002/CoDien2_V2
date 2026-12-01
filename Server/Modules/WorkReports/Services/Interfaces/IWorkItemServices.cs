@@ -12,6 +12,10 @@ public interface IWorkerOptionService
     /// <summary>Nhân viên của tổ/kíp (kể cả đơn vị con) trên sơ đồ, không kiểm tra quyền: dùng cho "Cả tổ".</summary>
     Task<IReadOnlyList<WorkerOptionDto>> GetUnitMembersAsync(int unitId, CancellationToken cancellationToken);
 
+    /// <summary>Quân số (số nhân viên như <see cref="GetUnitMembersAsync"/>) của nhiều tổ/kíp, 1 lần đọc sơ đồ.</summary>
+    Task<IReadOnlyDictionary<int, int>> GetMemberCountsAsync(
+        IReadOnlyCollection<Entities.WorkReportUnit> units, CancellationToken cancellationToken);
+
     /// <summary>
     /// "Cả tổ" theo từng tổ: nhân viên các tổ gợi ý được chọn của đơn vị (tổ không thuộc tổ gợi ý → 400), kèm tên tổ.
     /// </summary>

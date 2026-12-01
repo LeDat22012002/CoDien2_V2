@@ -1,4 +1,5 @@
-import { Select, Typography } from "antd";
+import { Form, Select, Typography } from "antd";
+import type { Dayjs } from "dayjs";
 import { useMemo, useState } from "react";
 import { useDebouncedValue } from "@/shared/hooks/useDebouncedValue";
 import { WHOLE_UNIT_LABEL } from "@/modules/workReports/constants/workReportOptions";
@@ -48,6 +49,8 @@ interface WorkerOption {
   hint?: string;
   /** Chuỗi tìm (bỏ dấu): tên + mã NV. */
   search: string;
+  /** Vắng (tab Nhân sự tổ) mọi ngày làm của dòng: chỉ còn trong danh sách khi đã chọn từ trước. */
+  isAbsent?: boolean;
 }
 
 /** Nhóm theo tổ gợi ý (tiêu đề tổ + "Cả tổ" của tổ + nhân viên tổ). */
@@ -69,9 +72,19 @@ const toSearchKey = (value: string) =>
 const toPersonOption = (option: WorkerOptionDto): WorkerOption => ({
   value: `${EMPLOYEE_PREFIX}${option.employeeId}`,
   label: option.fullName,
-  hint: option.empCode,
+  hint: option.isAbsent ? `${option.empCode} · vắng` : option.empCode,
   search: toSearchKey(`${option.fullName} ${option.empCode}`),
+  isAbsent: option.isAbsent,
 });
+
+/** Khoảng ngày (7) của dòng đang sửa: [bắt đầu, kết thúc] dạng yyyy-MM-dd. */
+const toDateParams = (dates: [Dayjs, Dayjs] | undefined) =>
+  dates?.[0]
+    ? [
+        dates[0].format("YYYY-MM-DD"),
+        (dates[1] ?? dates[0]).format("YYYY-MM-DD"),
+      ]
+    : [undefined, undefined];
 
 /**
  * Chọn người thực hiện: nhân viên của tổ/kíp, "Cả tổ", hoặc gõ tên tự do rồi Enter.
@@ -94,15 +107,31 @@ export const WorkerSelect = ({
     SEARCH_DEBOUNCE_MS,
   );
   const suggestionUnitId = IS_SUGGESTION_ENABLED ? unitId : undefined;
+  // Ngày (7) của dòng đang sửa: người vắng (tab Nhân sự tổ) mọi ngày làm của dòng bị ẩn, "Cả tổ" không đếm
+  const form = Form.useFormInstance();
+  const dates = Form.useWatch<[Dayjs, Dayjs] | undefined>("dates", form);
+  const [startDate, endDate] = toDateParams(dates);
   // Cả tổ/kíp (không lọc): đếm số người cho "Cả tổ" và chia tổ
-  const membersQuery = useWorkerOptions(suggestionUnitId, "UNIT", "");
+  const membersQuery = useWorkerOptions(
+    suggestionUnitId,
+    "UNIT",
+    "",
+    startDate,
+    endDate,
+  );
   const optionsQuery = useWorkerOptions(
     suggestionUnitId,
     "UNIT",
     debouncedKeyword,
+    startDate,
+    endDate,
   );
+  // Chỉ người có mặt: số người của "Cả tổ"
   const members = useMemo(
-    () => (membersQuery.isPlaceholderData ? [] : (membersQuery.data ?? [])),
+    () =>
+      (membersQuery.isPlaceholderData ? [] : (membersQuery.data ?? [])).filter(
+        (member) => !member.isAbsent,
+      ),
     [membersQuery.isPlaceholderData, membersQuery.data],
   );
 
@@ -113,6 +142,9 @@ export const WorkerSelect = ({
       used.add(option.value);
       return option;
     };
+    // Người vắng: ẩn, trừ khi dòng đã chọn người này (giữ để thấy nhãn vắng)
+    const visible = (option: WorkerOption) =>
+      !option.isAbsent || selected.includes(option.value);
 
     // Tổ gợi ý theo thứ tự Server trả (thứ tự đã cấu hình), kèm số người
     const groups = new Map<number, { name: string; count: number }>();
@@ -151,7 +183,9 @@ export const WorkerSelect = ({
             }),
             ...found
               .filter((member) => member.groupOrgUnitId === orgUnitId)
-              .map((member) => take(toPersonOption(member))),
+              .map(toPersonOption)
+              .filter(visible)
+              .map(take),
           ],
         });
       });
@@ -166,9 +200,10 @@ export const WorkerSelect = ({
           search: toSearchKey(`${WHOLE_UNIT_LABEL} ca to`),
         }),
       );
-      (optionsQuery.data ?? []).forEach((member) =>
-        result.push(take(toPersonOption(member))),
-      );
+      (optionsQuery.data ?? [])
+        .map(toPersonOption)
+        .filter(visible)
+        .forEach((option) => result.push(take(option)));
     }
 
     // Giá trị đang chọn chưa có trong danh sách (chưa tải xong / tổ đã bỏ / người ngoài tổ): vẫn hiện đúng tên
@@ -202,6 +237,17 @@ export const WorkerSelect = ({
     return result;
   }, [members, optionsQuery.data, value, initialWorkers, initialGroups]);
 
+  /** Người đã chọn nhưng vắng mọi ngày làm của dòng: tô đỏ, ghi "(vắng)". */
+  const absentValues = useMemo(
+    () =>
+      new Set(
+        [...(membersQuery.data ?? []), ...(optionsQuery.data ?? [])]
+          .filter((member) => member.isAbsent)
+          .map((member) => `${EMPLOYEE_PREFIX}${member.employeeId}`),
+      ),
+    [membersQuery.data, optionsQuery.data],
+  );
+
   const handleChange = (next: string[]) => {
     const previous = value ?? [];
     const added = next.filter((item) => !previous.includes(item));
@@ -218,7 +264,8 @@ export const WorkerSelect = ({
         result = next.filter(
           (item) =>
             isWholeGroupValue(item) &&
-            (item === last || parseWholeGroupValue(item).orgUnitId !== orgUnitId),
+            (item === last ||
+              parseWholeGroupValue(item).orgUnitId !== orgUnitId),
         );
       }
     } else if (added.length > 0 && previous.some(isWholeValue)) {
@@ -252,9 +299,14 @@ export const WorkerSelect = ({
       // Đã chọn: tên ngắn (2 chữ cuối) / "Cả tổ …" đủ chữ, nối bằng dấu phẩy, hết chỗ mới xuống dòng
       tagRender={({ label, value: itemValue }) => {
         const text = typeof label === "string" ? label : String(itemValue);
+        const isAbsent = absentValues.has(String(itemValue));
         return (
-          <span className="me-1 leading-6" title={text}>
+          <span
+            className={`me-1 leading-6 ${isAbsent ? "text-error" : ""}`}
+            title={isAbsent ? `${text} – vắng ngày này (tab Nhân sự tổ)` : text}
+          >
             {isWholeValue(String(itemValue)) ? text : toShortName(text)}
+            {isAbsent && " (vắng)"}
             {value && itemValue !== value[value.length - 1] ? "," : ""}
           </span>
         );

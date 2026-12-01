@@ -24,8 +24,10 @@ import { useSearchParams } from "react-router";
 import { ErrorState } from "@/shared/components/ErrorState";
 import { ExportExcelButton } from "@/modules/workReports/components/ExportExcelButton";
 import { ImportExcelButton } from "@/modules/workReports/components/ImportExcelButton";
+import { ExportGridImageButton } from "@/modules/workReports/components/ExportGridImageButton";
 import { PageHeader } from "@/shared/components/PageHeader";
 import { formatDateTime } from "@/shared/utils/format";
+import { AttendanceSheet } from "@/modules/workReports/components/attendance/AttendanceSheet";
 import { UnitManagementPanel } from "@/modules/workReports/components/UnitManagementPanel";
 import { WorkGridView } from "@/modules/workReports/components/WorkGridView";
 import { WorkshopMaterialTable } from "@/modules/workReports/components/WorkshopMaterialTable";
@@ -47,7 +49,7 @@ import type {
   WorkReportPhase,
 } from "@/modules/workReports/types/workReports";
 
-type TabKey = "grid" | "summary" | "materials" | "units";
+type TabKey = "grid" | "summary" | "materials" | "attendance" | "units";
 
 /** Tham số trên URL để F5 / gửi link giữ đúng xưởng, tuần, giai đoạn, tab. */
 const PARAMS = {
@@ -60,7 +62,13 @@ const PARAMS = {
 } as const;
 type ParamKey = keyof typeof PARAMS;
 
-const TAB_KEYS: TabKey[] = ["grid", "summary", "materials", "units"];
+const TAB_KEYS: TabKey[] = [
+  "grid",
+  "summary",
+  "materials",
+  "attendance",
+  "units",
+];
 
 /** Nhãn thứ của tuần (thứ 2 → Chủ nhật) cho nút chọn nhanh 1 ngày ở ô lọc ngày thực hiện. */
 const WEEKDAY_LABELS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -206,10 +214,12 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     mode === "manage" &&
     (Boolean(workshop?.isManager) ||
       Boolean(workshop?.units.some((unit) => unit.canManageEngineers)));
+  // Nhân sự tổ chỉ có ở Báo cáo tuần (đổi sang Kế hoạch thì về Bảng công việc)
   const tab: TabKey =
     tabParam &&
     TAB_KEYS.includes(tabParam) &&
-    (tabParam !== "units" || canManageUnits)
+    (tabParam !== "units" || canManageUnits) &&
+    (tabParam !== "attendance" || phase === "REPORT")
       ? tabParam
       : "grid";
 
@@ -442,7 +452,10 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
 
   // Lọc tổ/kíp cạnh thanh tab (Bảng công việc, Tổng hợp, Vật tư xưởng), không chiếm thêm 1 hàng
   const unitFilterSelect =
-    (tab === "grid" || tab === "summary" || tab === "materials") &&
+    (tab === "grid" ||
+      tab === "summary" ||
+      tab === "materials" ||
+      tab === "attendance") &&
     unitOptions.length > 1 ? (
       <Select
         mode="multiple"
@@ -527,15 +540,6 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
       </Tooltip>
     ) : undefined;
 
-  const tabBarExtra =
-    dateFilterPicker || unitFilterSelect || layoutToggle ? (
-      <div className="flex items-center gap-2">
-        {dateFilterPicker}
-        {unitFilterSelect}
-        {layoutToggle}
-      </div>
-    ) : undefined;
-
   const renderGrid = () => {
     if (!filter) return <Skeleton active />;
     if (gridQuery.isError && !gridQuery.data) {
@@ -563,6 +567,36 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
       />
     );
   };
+
+  // Xuất ảnh PNG bảng công việc: theo đúng lọc tổ/kíp và ngày đang chọn, không có cột Thao tác
+  const exportImageButton =
+    tab === "grid" && gridQuery.data ? (
+      <ExportGridImageButton
+        grid={gridQuery.data}
+        unitIds={unitFilter}
+        dateRange={
+          dateRange
+            ? [
+                dateRange[0].format("YYYY-MM-DD"),
+                dateRange[1].format("YYYY-MM-DD"),
+              ]
+            : undefined
+        }
+      />
+    ) : undefined;
+
+  const tabBarExtra =
+    dateFilterPicker ||
+    unitFilterSelect ||
+    layoutToggle ||
+    exportImageButton ? (
+      <div className="flex items-center gap-2">
+        {dateFilterPicker}
+        {unitFilterSelect}
+        {layoutToggle}
+        {exportImageButton}
+      </div>
+    ) : undefined;
 
   return (
     // Bảng dùng để hiện "ai đang sửa" và báo dòng mình đang sửa
@@ -600,7 +634,7 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
               },
               {
                 key: "materials",
-                label: "Vật tư xưởng",
+                label: "Vật tư ",
                 children: filter ? (
                   <WorkshopMaterialTable
                     filter={filter}
@@ -610,6 +644,26 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
                   <Skeleton active />
                 ),
               },
+              // Nhân sự tổ: tick vắng, có mặt so với nhân lực quy đổi (chỉ Báo cáo tuần; trang công khai chỉ xem)
+              ...(phase === "REPORT"
+                ? [
+                    {
+                      key: "attendance",
+                      label: "Nhân sự",
+                      children: filter ? (
+                        <AttendanceSheet
+                          filter={{
+                            workshopId: filter.workshopId,
+                            weekId: filter.weekId,
+                            unitIds: unitFilter.length ? unitFilter : undefined,
+                          }}
+                        />
+                      ) : (
+                        <Skeleton active />
+                      ),
+                    },
+                  ]
+                : []),
               ...(canManageUnits
                 ? [
                     {

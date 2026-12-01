@@ -1486,6 +1486,9 @@ namespace Server.Data.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(10)");
 
+                    b.Property<int?>("MemberCount")
+                        .HasColumnType("int");
+
                     b.Property<DateTime?>("PlanLockedAt")
                         .HasColumnType("datetime2");
 
@@ -1839,6 +1842,51 @@ namespace Server.Data.Migrations
                     b.HasIndex("WorkPlanItemId");
 
                     b.ToTable("WorkPlanMaterial", "dbo");
+                });
+
+            modelBuilder.Entity("Server.Modules.WorkReports.Entities.WorkReportAbsence", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly>("AbsenceDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("WorkReportUnitId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId", "AbsenceDate")
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.HasIndex("WorkReportUnitId", "AbsenceDate");
+
+                    b.ToTable("WorkReportAbsence", "dbo");
                 });
 
             modelBuilder.Entity("Server.Modules.WorkReports.Entities.WorkReportItem", b =>
@@ -2650,6 +2698,17 @@ namespace Server.Data.Migrations
                     b.Navigation("MaterialPurpose");
 
                     b.Navigation("WorkPlanItem");
+                });
+
+            modelBuilder.Entity("Server.Modules.WorkReports.Entities.WorkReportAbsence", b =>
+                {
+                    b.HasOne("Server.Modules.WorkReports.Entities.WorkReportUnit", "WorkReportUnit")
+                        .WithMany()
+                        .HasForeignKey("WorkReportUnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("WorkReportUnit");
                 });
 
             modelBuilder.Entity("Server.Modules.WorkReports.Entities.WorkReportItem", b =>

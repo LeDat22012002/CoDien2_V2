@@ -33,6 +33,12 @@ public class WeeklyForm : BaseEntity
     /// <summary>Tên KTV phụ trách, cách nhau dấu phẩy.</summary>
     public string? EngineerNames { get; set; }
 
+    /// <summary>
+    /// Quân số tổ/kíp (01/12/2026): số nhân viên của tổ/kíp trên sơ đồ, chụp như các thông tin khác (cập nhật khi báo cáo
+    /// còn mở, cố định khi đã khóa). Dùng so nhân lực quy đổi với số người có mặt (quân số − vắng). Null = form cũ chưa chụp.
+    /// </summary>
+    public int? MemberCount { get; set; }
+
     // ===== Khóa / mở khóa =====
 
     /// <summary>Thời điểm tác vụ nền ghi nhận kế hoạch đã khóa (chỉ để thống kê; trạng thái khóa tính theo hạn).</summary>

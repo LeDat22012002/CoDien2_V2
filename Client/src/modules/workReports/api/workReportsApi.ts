@@ -46,6 +46,9 @@ import type {
   WorkReportUnitParentOption,
   WorkWeek,
   MaterialOption,
+  SetWorkAbsenceRequest,
+  WorkAttendanceFilter,
+  WorkReportAttendanceSheet,
 } from "@/modules/workReports/types/workReports";
 
 // ===== Phạm vi =====
@@ -70,6 +73,13 @@ const toGridParams = (filter: WorkReportFilter) => ({
   unitIds: filter.unitIds?.length ? filter.unitIds.join(",") : undefined,
   fromDate: filter.fromDate,
   toDate: filter.toDate,
+});
+
+/** Tham số tab Nhân sự tổ: Id tổ/kíp cách dấu phẩy. */
+const toAttendanceParams = (filter: WorkAttendanceFilter) => ({
+  workshopId: filter.workshopId,
+  weekId: filter.weekId,
+  unitIds: filter.unitIds?.length ? filter.unitIds.join(",") : undefined,
 });
 
 // ===== Trang công khai /work-reports (không cần đăng nhập, chỉ xem mọi xưởng) =====
@@ -100,6 +110,12 @@ export const publicWorkReportsApi = {
   getFormMaterials: (formId: number, phase: WorkReportPhase) =>
     httpGet<WorkMaterial[]>(
       `${PUBLIC_BASE}/${PHASE_PATH[phase]}/forms/${formId}/materials`,
+    ),
+  /** Tab Nhân sự tổ (chỉ xem, chỉ báo cáo). */
+  getAttendance: (filter: WorkAttendanceFilter) =>
+    httpGet<WorkReportAttendanceSheet>(
+      `${PUBLIC_BASE}/report/attendance`,
+      toAttendanceParams(filter),
     ),
   /** Lưới báo cáo từng xưởng, chỉ dòng trong ngày date (yyyy-MM-dd). */
   getDailyReport: (date: string) =>
@@ -234,6 +250,21 @@ export const getWorkReportSummary = (filter: WorkReportFilter) =>
     toGridParams(filter),
   );
 
+// ===== Nhân sự tổ (báo cáo) =====
+
+/** Nhân sự từng tổ/kíp, ngày vắng, có mặt so với nhân lực quy đổi theo ngày / tuần. */
+export const getWorkReportAttendance = (filter: WorkAttendanceFilter) =>
+  httpGet<WorkReportAttendanceSheet>(
+    "/work-reports/report/attendance",
+    toAttendanceParams(filter),
+  );
+
+/** Tick / bỏ tick vắng cả ngày 1 người của tổ/kíp (form báo cáo). */
+export const setWorkAbsence = (
+  formId: number,
+  request: SetWorkAbsenceRequest,
+) => httpPut<null>(`/work-reports/report/forms/${formId}/absences`, request);
+
 /** Admin mở khóa giai đoạn đã quá hạn tới until (ISO); until null = khóa lại. */
 export const unlockWeeklyForm = (
   phase: WorkReportPhase,
@@ -290,6 +321,9 @@ export const getWorkerOptions = (params: {
   unitId: number;
   scope?: WorkerOptionScope;
   keyword?: string;
+  /** Khoảng ngày của dòng (yyyy-MM-dd): có thì Server đánh dấu người vắng (isAbsent, absentDates). */
+  startDate?: string;
+  endDate?: string;
 }) => httpGet<WorkerOption[]>("/work-reports/worker-options", params);
 
 export const getEquipmentOptions = (keyword: string) =>

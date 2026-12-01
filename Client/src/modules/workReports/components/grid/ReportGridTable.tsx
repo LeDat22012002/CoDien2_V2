@@ -29,6 +29,7 @@ import {
   formatUtcDateTime,
   formatNumber,
 } from "@/shared/utils/format";
+// import { AttendanceWarning } from "@/modules/workReports/components/attendance/AttendanceWarning";
 import { notify } from "@/shared/utils/notify";
 import {
   COLLAPSIBLE_TABLE_COMPONENTS,
@@ -503,6 +504,8 @@ export const ReportGridTable = ({
           onToggle={() => collapse.toggle(unitKey(form.formId))}
           collapsedLabel={`${form.itemCount} dòng`}
           editorNames={editor.editorNamesOf(form.formId)}
+          // Nhân lực quy đổi vượt số người có mặt (tab Nhân sự tổ): cảnh báo ngay khi nhập
+          // extra={<AttendanceWarning attendance={form.attendance} />}
         />
       );
     }

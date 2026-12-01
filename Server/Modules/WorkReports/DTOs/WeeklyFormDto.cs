@@ -71,6 +71,11 @@ public class WeeklyReportFormDto : WeeklyFormDto
 {
     /// <summary>Dòng báo cáo (gồm dòng tự đồng bộ từ kế hoạch) theo thứ tự đầu mục rồi thứ tự dòng.</summary>
     public IReadOnlyList<WorkReportItemDto> Items { get; set; } = [];
+
+    /// <summary>
+    /// Có mặt so với nhân lực quy đổi cả tuần (01/12/2026): lưới cảnh báo ngày quy đổi vượt số người có mặt.
+    /// </summary>
+    public WorkAttendanceDto? Attendance { get; set; }
 }
 
 /// <summary>Bảng công việc của 1 xưởng trong 1 tuần (mọi tổ/kíp người gọi xem được).</summary>
@@ -144,6 +149,12 @@ public class WorkReportSummaryRowDto
 
     /// <summary>Nhân lực quy đổi = tổng phút ÷ giờ công hiệu dụng (cả tuần hoặc theo ngày lọc); dòng tổng = cộng các dòng.</summary>
     public decimal Manpower { get; init; }
+
+    /// <summary>
+    /// Báo cáo (01/12/2026): có mặt so với nhân lực quy đổi trong khoảng lọc; IsOverloaded = tô đỏ ô Nhân lực quy đổi.
+    /// Kế hoạch: null.
+    /// </summary>
+    public WorkAttendanceDto? Attendance { get; set; }
 
     public int ItemCount { get; init; }
 

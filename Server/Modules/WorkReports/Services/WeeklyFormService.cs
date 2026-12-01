@@ -27,6 +27,8 @@ public class WeeklyFormService(
     IWorkReportNotifier notifier,
     IOrgTreeProvider orgTreeProvider,
     IEmployeeService employeeService,
+    IWorkerOptionService workerOptionService,
+    IWorkReportAbsenceRepository absenceRepository,
     IUnitOfWork unitOfWork,
     ILogger<WeeklyFormService> logger) : IWeeklyFormService
 {
@@ -56,6 +58,9 @@ public class WeeklyFormService(
         var tree = await orgTreeProvider.GetAsync(cancellationToken);
         var setting = await settingRepository.GetAsync(cancellationToken);
         var engineerNames = await GetEngineerNamesAsync(unitIdList, weeks, cancellationToken);
+        // Quân số theo sơ đồ (chụp vào form như tên tổ, KTV)
+        var memberCounts = await workerOptionService.GetMemberCountsAsync(
+            units.Where(x => x.IsActive).ToList(), cancellationToken);
 
         var forms = await formRepository.FindByWeeksAsync(
             weeks.Select(x => x.Id).ToList(), unitIdList, cancellationToken);
@@ -81,6 +86,7 @@ public class WeeklyFormService(
                     {
                         form = new WeeklyForm { WorkReportUnitId = unit.Id, WorkWeekId = week.Id };
                         ApplySnapshot(form, unit, workshop.Id, names, setting, updatePrefix: true);
+                        form.MemberCount = memberCounts.GetValueOrDefault(unit.Id);
                         formRepository.Add(form);
                         added.Add(form);
                     }
@@ -107,6 +113,10 @@ public class WeeklyFormService(
                 }
 
                 ApplySnapshot(form, unit, workshop!.Id, names, setting, updatePrefix: !formIdsWithCodes.Contains(form.Id));
+                if (memberCounts.TryGetValue(unit.Id, out var memberCount) && form.MemberCount != memberCount)
+                {
+                    form.MemberCount = memberCount;
+                }
             }
         }
 
@@ -276,6 +286,16 @@ public class WeeklyFormService(
         var materialsByForm = materials.ToLookup(x => x.FormId);
         var week = await weekService.GetByIdAsync(request.WeekId, request.WorkshopId, cancellationToken);
 
+        // Báo cáo: có mặt (quân số − vắng) so với nhân lực quy đổi trong khoảng lọc (cắt theo tuần)
+        var isReport = NormalizePhase(phase) == WorkReportPhases.Report;
+        var rangeFrom = request.FromDate is { } f && f > week.StartDate ? f : week.StartDate;
+        var rangeTo = request.ToDate is { } t && t < week.EndDate ? t : week.EndDate;
+        var absencesByUnit = isReport
+            ? (await absenceRepository.GetByUnitsAsync(
+                contexts.Select(x => x.Form.WorkReportUnitId).Distinct().ToList(), rangeFrom, rangeTo, cancellationToken))
+                .ToLookup(x => x.WorkReportUnitId)
+            : null;
+
         var rows = contexts.Select(context =>
         {
             var formEntries = entriesByForm[context.Form.Id].ToList();
@@ -300,6 +320,12 @@ public class WeeklyFormService(
                 Manpower = capacity.Minutes > 0 ? Math.Round(total / capacity.Minutes, 2) : 0,
                 ItemCount = formEntries.Count,
                 Status = context.State.Status,
+                Attendance = absencesByUnit is null
+                    ? null
+                    : WorkAttendanceCalculator.ForUnit(
+                        context.Form, rangeFrom, rangeTo, absencesByUnit[context.Form.WorkReportUnitId].ToList(),
+                        formEntries.Select(x => new AttendanceWork(x.Start, x.End, x.Minutes)),
+                        capacity.Minutes > 0 ? Math.Round(total / capacity.Minutes, 2) : 0),
             };
         }).ToList();
 
@@ -324,6 +350,11 @@ public class WeeklyFormService(
                 CapacityMinutes = rows.Sum(x => x.CapacityMinutes),
                 Manpower = rows.Sum(x => x.Manpower),
                 ItemCount = rows.Sum(x => x.ItemCount),
+                Attendance = isReport
+                    ? WorkAttendanceCalculator.Total(
+                        rows.Where(x => x.Attendance is not null).Select(x => x.Attendance!).ToList(),
+                        rows.Sum(x => x.Manpower))
+                    : null,
             },
         };
     }

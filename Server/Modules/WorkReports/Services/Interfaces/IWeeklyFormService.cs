@@ -56,7 +56,9 @@ public interface IWeeklyFormService
 }
 
 /// <summary>Phút công của 1 dòng cho Tổng hợp.</summary>
-public readonly record struct SummaryEntry(int FormId, int CategoryId, decimal Minutes);
+/// <summary>Phút 1 dòng ở Tổng hợp; Start/End (báo cáo) để tính quy đổi theo ngày so với số người có mặt.</summary>
+public readonly record struct SummaryEntry(
+    int FormId, int CategoryId, decimal Minutes, DateOnly Start = default, DateOnly End = default);
 
 /// <summary>Vật tư của 1 form cho Tổng hợp (đếm đầu mã).</summary>
 public readonly record struct SummaryMaterial(int FormId, string? MaterialCode, string MaterialName);

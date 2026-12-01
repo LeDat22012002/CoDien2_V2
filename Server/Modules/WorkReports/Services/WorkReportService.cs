@@ -25,7 +25,8 @@ public class WorkReportService(
     WorkReportPlanSync planSync,
     IWorkReportNotifier notifier,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork) : IWorkReportService
+    IUnitOfWork unitOfWork,
+    IWorkReportAbsenceRepository absenceRepository) : IWorkReportService
 {
     private const string Phase = WorkReportPhases.Report;
     private const string NotFoundMessage = "Không tìm thấy dòng báo cáo (có thể đã bị xóa).";
@@ -49,6 +50,15 @@ public class WorkReportService(
             var lookups = await support.LoadLookupsAsync(items.SelectMany(x => x.Workers), cancellationToken);
             var itemsByForm = items.ToLookup(x => x.WeeklyFormId);
 
+            // Có mặt so với nhân lực quy đổi cả tuần: lưới cảnh báo ngày quy đổi vượt số người có mặt
+            var week = contexts.Count > 0 ? contexts[0].Week : null;
+            var absencesByUnit = week is null
+                ? null
+                : (await absenceRepository.GetByUnitsAsync(
+                    contexts.Select(x => x.Form.WorkReportUnitId).Distinct().ToList(), week.StartDate, week.EndDate,
+                    cancellationToken))
+                    .ToLookup(x => x.WorkReportUnitId);
+
             IReadOnlyList<WeeklyReportFormDto> forms = contexts.Select(context =>
             {
                 var formItems = WorkItemSupport.OrderForGrid<WorkReportItem, WorkReportItemWorker>(
@@ -67,6 +77,16 @@ public class WorkReportService(
                     counted.Sum(x => x.PlannedMinutes ?? 0),
                     counted.Sum(x => x.EffectiveActualMinutes));
                 dto.Items = formItems;
+                if (absencesByUnit is not null)
+                {
+                    dto.Attendance = WorkAttendanceCalculator.ForUnit(
+                        context.Form, context.Week.StartDate, context.Week.EndDate,
+                        absencesByUnit[context.Form.WorkReportUnitId].ToList(),
+                        itemsByForm[context.Form.Id]
+                            .Where(WorkItemMapper.IsCounted)
+                            .Select(x => new AttendanceWork(x.StartDate, x.EndDate, WorkItemMapper.EffectiveActualMinutes(x))));
+                }
+
                 return dto;
             }).ToList();
 
@@ -94,7 +114,8 @@ public class WorkReportService(
                     .ToList();
                 countedIds.UnionWith(items.Select(x => x.Id));
                 return items
-                    .Select(x => new SummaryEntry(x.WeeklyFormId, x.WorkCategoryId, WorkItemMapper.EffectiveActualMinutes(x)))
+                    .Select(x => new SummaryEntry(
+                        x.WeeklyFormId, x.WorkCategoryId, WorkItemMapper.EffectiveActualMinutes(x), x.StartDate, x.EndDate))
                     .ToList();
             },
             async formIds => (await materialRepository.GetByFormIdsAsync(formIds, cancellationToken))

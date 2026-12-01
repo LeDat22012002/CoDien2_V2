@@ -10,6 +10,7 @@ namespace Server.Modules.WorkReports.Services;
 
 public class WorkerOptionService(
     IWorkReportUnitRepository unitRepository,
+    IWorkReportAbsenceRepository absenceRepository,
     IWorkReportScopeService scopeService,
     IOrgTreeProvider orgTreeProvider,
     IAssignmentService assignmentService) : IWorkerOptionService
@@ -37,7 +38,70 @@ public class WorkerOptionService(
             });
         }
 
-        return await GetMembersAsync(unit, scope, filter.Keyword, cancellationToken);
+        var options = await GetMembersAsync(unit, scope, filter.Keyword, cancellationToken);
+        if (filter.StartDate is { } start)
+        {
+            await MarkAbsentAsync(unit, options, start, filter.EndDate ?? start, cancellationToken);
+        }
+
+        return options;
+    }
+
+    /// <summary>
+    /// Ngày vắng (tab Nhân sự tổ) của từng người trong khoảng ngày của dòng; IsAbsent = vắng mọi ngày làm của khoảng
+    /// (Client ẩn người này khỏi danh sách chọn, người đã chọn từ trước vẫn giữ kèm nhãn vắng).
+    /// </summary>
+    private async Task MarkAbsentAsync(
+        WorkReportUnit unit, IReadOnlyList<WorkerOptionDto> options, DateOnly start, DateOnly end,
+        CancellationToken cancellationToken)
+    {
+        if (end < start || options.Count == 0)
+        {
+            return;
+        }
+
+        var absences = await absenceRepository.GetByEmployeesAsync(
+            options.Select(x => x.EmployeeId).Distinct().ToList(), start, end, cancellationToken);
+        if (absences.Count == 0)
+        {
+            return;
+        }
+
+        var isShift = WorkAttendanceCalculator.IsShift(unit.LaborType);
+        var byEmployee = absences
+            .GroupBy(x => x.EmployeeId)
+            .ToDictionary(x => x.Key, x => (IReadOnlySet<DateOnly>)x.Select(a => a.AbsenceDate).ToHashSet());
+        foreach (var option in options)
+        {
+            if (!byEmployee.TryGetValue(option.EmployeeId, out var dates))
+            {
+                continue;
+            }
+
+            option.AbsentDates = dates.Order().ToList();
+            option.IsAbsent = WorkAttendanceCalculator.IsAbsentWholeRange(dates, start, end, isShift);
+        }
+    }
+
+    public async Task<IReadOnlyDictionary<int, int>> GetMemberCountsAsync(
+        IReadOnlyCollection<WorkReportUnit> units, CancellationToken cancellationToken)
+    {
+        if (units.Count == 0)
+        {
+            return new Dictionary<int, int>();
+        }
+
+        var tree = await orgTreeProvider.GetAsync(cancellationToken);
+        var ownIdsByUnit = units.ToDictionary(
+            x => x.Id,
+            x => (x.MemberOrgUnitIds.Count > 0 ? x.MemberOrgUnitIds : [x.OrgUnitId])
+                .SelectMany(id => tree.GetDescendants(id).Select(d => d.Id).Prepend(id))
+                .ToHashSet());
+        var members = await assignmentService.GetUnitMembersAsync(
+            ownIdsByUnit.Values.SelectMany(x => x).Distinct().ToList(), cancellationToken);
+        return ownIdsByUnit.ToDictionary(
+            x => x.Key,
+            x => members.Where(m => x.Value.Contains(m.OrgUnitId)).Select(m => m.EmployeeId).Distinct().Count());
     }
 
     public async Task<IReadOnlyList<WorkerOptionDto>> GetUnitMembersAsync(int unitId, CancellationToken cancellationToken)

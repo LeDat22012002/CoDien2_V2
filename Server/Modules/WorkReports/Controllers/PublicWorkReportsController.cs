@@ -21,7 +21,8 @@ public class PublicWorkReportsController(
     IWorkPlanMaterialService planMaterialService,
     IWorkReportMaterialService reportMaterialService,
     IWorkWeekService weekService,
-    IWorkReportDashboardService dashboardService) : ControllerBase
+    IWorkReportDashboardService dashboardService,
+    IWorkReportAttendanceService attendanceService) : ControllerBase
 {
     // ===== Hôm nay / Phân tích =====
 
@@ -143,6 +144,24 @@ public class PublicWorkReportsController(
         await scopeService.UsePublicViewAsync(cancellationToken);
         var result = await reportService.GetSummaryAsync(request, cancellationToken);
         return Ok(ApiResponse<WorkReportSummaryDto>.Ok(result));
+    }
+
+    /// <summary>
+    /// Tab "Nhân sự tổ" (chỉ xem): lượt vắng từng ngày của mỗi tổ/kíp, có mặt so với nhân lực quy đổi.
+    /// Không trả danh sách nhân sự (trang không cần đăng nhập).
+    /// </summary>
+    [HttpGet("report/attendance")]
+    public async Task<ActionResult<ApiResponse<WorkReportAttendanceSheetDto>>> GetReportAttendance(
+        [FromQuery] WorkReportAttendanceRequest request, CancellationToken cancellationToken)
+    {
+        await scopeService.UsePublicViewAsync(cancellationToken);
+        var result = await attendanceService.GetSheetAsync(request, cancellationToken);
+        foreach (var unit in result.Units)
+        {
+            unit.Members = [];
+        }
+
+        return Ok(ApiResponse<WorkReportAttendanceSheetDto>.Ok(result));
     }
 
     [HttpGet("report/materials")]

@@ -389,6 +389,8 @@ export interface WeeklyPlanForm extends WeeklyFormBase {
 export interface WeeklyReportForm extends WeeklyFormBase {
   /** Gồm dòng tự đồng bộ từ kế hoạch (khi báo cáo mở) và việc phát sinh. */
   items: WorkReportItem[];
+  /** Có mặt so với nhân lực quy đổi cả tuần (cảnh báo ngày vượt trên dòng tổ/kíp). */
+  attendance?: WorkAttendance | null;
 }
 
 interface WorkGridBase<TPhase extends WorkReportPhase, TForm> {
@@ -479,6 +481,10 @@ export interface WorkerOption {
   /** Đơn vị có tổ gợi ý: tổ của người này (chia nhóm theo tổ); null = không chia nhóm. */
   groupOrgUnitId?: number | null;
   groupName?: string | null;
+  /** Gọi kèm startDate: vắng mọi ngày làm trong khoảng của dòng (tab Nhân sự tổ) → ẩn khỏi danh sách chọn. */
+  isAbsent?: boolean;
+  /** Ngày vắng (yyyy-MM-dd) trong khoảng của dòng. */
+  absentDates?: string[];
 }
 
 export interface EquipmentOption {
@@ -562,6 +568,8 @@ export interface WorkReportSummaryRow {
   manpower: number;
   itemCount: number;
   status?: FormPhaseStatus | null;
+  /** Báo cáo: có mặt so với nhân lực quy đổi trong khoảng lọc (isOverloaded → tô đỏ ô Nhân lực quy đổi). */
+  attendance?: WorkAttendance | null;
 }
 
 export interface WorkReportSummary {
@@ -757,4 +765,88 @@ export interface WorkReportImportResult {
   createdMaterials: number;
   updatedMaterials: number;
   notSaved: number;
+}
+
+// ===== Nhân sự tổ (vắng, có mặt so với nhân lực quy đổi) =====
+
+/** 1 ngày: có mặt = quân số − vắng; quy đổi = phút ÷ công ngày (HC 450, KIP ≈ 352,49). */
+export interface WorkAttendanceDay {
+  /** yyyy-MM-dd */
+  date: string;
+  /** Ngày làm: KIP mọi ngày, HC thứ 2 → thứ 7. */
+  isWorkday: boolean;
+  absent: number;
+  /** null khi chưa có quân số. */
+  present?: number | null;
+  minutes: number;
+  manpower: number;
+  isOverloaded: boolean;
+}
+
+/** Có mặt so với nhân lực quy đổi của 1 tổ/kíp (hoặc cả xưởng) trong 1 khoảng ngày. */
+export interface WorkAttendance {
+  /** Quân số; null = chưa có (tuần cũ) → không cảnh báo. */
+  memberCount?: number | null;
+  /** Lượt vắng trong các ngày làm. */
+  absenceCount: number;
+  workdayCount: number;
+  averageAbsent: number;
+  averagePresent?: number | null;
+  /** Nhân lực quy đổi của khoảng. */
+  manpower: number;
+  /** Quy đổi > có mặt bình quân hoặc có ngày quy đổi > có mặt. */
+  isOverloaded: boolean;
+  days: WorkAttendanceDay[];
+}
+
+export interface WorkAttendanceMember {
+  employeeId: number;
+  empCode: string;
+  fullName: string;
+  levelName?: string | null;
+  orgUnitName?: string | null;
+  /** false = đã rời tổ/kíp nhưng có ngày vắng trong tuần. */
+  isCurrentMember: boolean;
+  /** yyyy-MM-dd */
+  absentDates: string[];
+}
+
+export interface WorkAttendanceUnit {
+  formId: number;
+  unitId: number;
+  orderLabel: string;
+  unitName: string;
+  laborType: LaborType;
+  /** Tick / bỏ tick vắng được (quyền sửa báo cáo + báo cáo đang mở). */
+  canEdit: boolean;
+  status: FormPhaseStatus;
+  members: WorkAttendanceMember[];
+  /** Cả tuần. */
+  attendance: WorkAttendance;
+}
+
+export interface WorkReportAttendanceSheet {
+  workshopId: number;
+  workshopName: string;
+  title: string;
+  week: WorkWeek;
+  /** 7 ngày thứ 2 → Chủ nhật (yyyy-MM-dd). */
+  dates: string[];
+  units: WorkAttendanceUnit[];
+  /** Cả xưởng (các tổ/kíp đang hiện). */
+  total: WorkAttendance;
+}
+
+export interface WorkAttendanceFilter {
+  workshopId: number;
+  weekId: number;
+  /** Trống = mọi tổ/kíp xem được. */
+  unitIds?: number[];
+}
+
+export interface SetWorkAbsenceRequest {
+  employeeId: number;
+  /** yyyy-MM-dd */
+  date: string;
+  isAbsent: boolean;
 }

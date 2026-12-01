@@ -24,6 +24,7 @@ public class WorkReportPlanSync(
     IWorkPlanMaterialRepository planMaterialRepository,
     IWorkCategoryRepository categoryRepository,
     IWeeklyFormRepository formRepository,
+    IWorkReportAbsenceRepository absenceRepository,
     IWorkReportNotifier notifier,
     IUnitOfWork unitOfWork,
     ILogger<WorkReportPlanSync> logger)
@@ -93,6 +94,7 @@ public class WorkReportPlanSync(
         var reportItems = await reportItemRepository.FindPlanLinkedByFormIdsAsync(formIds, cancellationToken);
         var planMaterials = await planMaterialRepository.GetByFormIdsAsync(formIds, cancellationToken);
         var reportMaterials = (await reportMaterialRepository.FindPlanLinkedByFormIdsAsync(formIds, cancellationToken)).ToList();
+        var absentWorkers = await LoadAbsentWorkersAsync(forms, planItems, cancellationToken);
 
         var changed = new HashSet<int>();
         var needCode = new List<WorkReportItem>();
@@ -115,7 +117,7 @@ public class WorkReportPlanSync(
                     SortOrder = plan.SortOrder,
                     Note = plan.Note,
                 };
-                CopyFromPlan(report, plan);
+                CopyFromPlan(report, plan, absentWorkers);
                 reportItemRepository.Add(report);
                 reportByPlan[plan.Id] = report;
                 needCode.Add(report);
@@ -124,7 +126,7 @@ public class WorkReportPlanSync(
             }
 
             var oldCategoryId = report.WorkCategoryId;
-            if (CopyFromPlan(report, plan))
+            if (CopyFromPlan(report, plan, absentWorkers))
             {
                 changed.Add(plan.WeeklyFormId);
                 if (report.WorkCategoryId != oldCategoryId)
@@ -251,7 +253,50 @@ public class WorkReportPlanSync(
     }
 
     /// <summary>Chép cột (3)–(11) của kế hoạch sang dòng báo cáo; true nếu có thay đổi.</summary>
-    private static bool CopyFromPlan(WorkReportItem report, WorkPlanItem plan)
+    /// <summary>
+    /// "Cả tổ" của kế hoạch: người vắng (tab Nhân sự tổ) mọi ngày làm trong khoảng của dòng → (PlanItemId, EmployeeId).
+    /// </summary>
+    private async Task<IReadOnlySet<(int PlanItemId, int EmployeeId)>> LoadAbsentWorkersAsync(
+        IReadOnlyDictionary<int, WeeklyForm> forms, IReadOnlyList<WorkPlanItem> planItems,
+        CancellationToken cancellationToken)
+    {
+        var wholeItems = planItems.Where(x => x.IsWholeUnit && x.Workers.Count > 0).ToList();
+        if (wholeItems.Count == 0)
+        {
+            return new HashSet<(int, int)>();
+        }
+
+        var employeeIds = wholeItems.SelectMany(x => x.Workers)
+            .Where(x => x.EmployeeId is not null).Select(x => x.EmployeeId!.Value).Distinct().ToList();
+        var absences = await absenceRepository.GetByEmployeesAsync(
+            employeeIds, wholeItems.Min(x => x.StartDate), wholeItems.Max(x => x.EndDate), cancellationToken);
+        if (absences.Count == 0)
+        {
+            return new HashSet<(int, int)>();
+        }
+
+        var byEmployee = absences
+            .GroupBy(x => x.EmployeeId)
+            .ToDictionary(x => x.Key, x => (IReadOnlySet<DateOnly>)x.Select(a => a.AbsenceDate).ToHashSet());
+        var result = new HashSet<(int, int)>();
+        foreach (var item in wholeItems)
+        {
+            var isShift = forms.TryGetValue(item.WeeklyFormId, out var form) && WorkAttendanceCalculator.IsShift(form.LaborType);
+            foreach (var employeeId in item.Workers.Where(x => x.EmployeeId is not null).Select(x => x.EmployeeId!.Value))
+            {
+                if (byEmployee.TryGetValue(employeeId, out var dates)
+                    && WorkAttendanceCalculator.IsAbsentWholeRange(dates, item.StartDate, item.EndDate, isShift))
+                {
+                    result.Add((item.Id, employeeId));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static bool CopyFromPlan(
+        WorkReportItem report, WorkPlanItem plan, IReadOnlySet<(int PlanItemId, int EmployeeId)> absentWorkers)
     {
         var changed = false;
 
@@ -311,6 +356,18 @@ public class WorkReportPlanSync(
             .OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
             .Select(x => (x.EmployeeId, x.DisplayName))
             .ToList();
+
+        // "Cả tổ": báo cáo trừ người vắng mọi ngày làm của dòng (còn ít nhất 1 người)
+        if (plan.IsWholeUnit)
+        {
+            var present = workers
+                .Where(x => x.EmployeeId is not { } id || !absentWorkers.Contains((plan.Id, id)))
+                .ToList();
+            if (present.Count > 0)
+            {
+                workers = present;
+            }
+        }
         var currentWorkers = report.Workers
             .OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
             .Select(x => (x.EmployeeId, x.DisplayName))
