@@ -481,7 +481,8 @@ public class WeeklyFormService(
         }
 
         throw new BusinessException(context.State.Status == FormPhaseStatuses.NotStarted
-            ? $"Chưa tới tuần {context.Week.IsoWeek:D2}, chưa nhập báo cáo được (mở từ {context.Week.StartDate:dd/MM/yyyy})."
+            ? $"Báo cáo tuần {context.Week.IsoWeek:D2} chưa mở: mở lúc kế hoạch tuần này đến hạn "
+              + $"({WeeklyFormRules.ReportOpensAt(WorkWeekService.GetEffectiveDeadlines(context.Week, context.Form.WorkshopId).Plan):HH:mm dd/MM/yyyy})."
             : $"{(context.IsPlan ? "Kế hoạch" : "Báo cáo")} tuần {context.Week.IsoWeek:D2} của {context.Form.UnitName} đã khóa lúc "
               + $"{context.State.DeadlineAt:HH:mm dd/MM/yyyy}. Liên hệ quản trị để mở khóa.");
     }

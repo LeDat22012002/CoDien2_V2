@@ -39,6 +39,13 @@ interface WorkerSelectProps {
   /** Tổ "Cả tổ" đã lưu của dòng (để hiện đúng tên tổ). */
   initialGroups?: OrgUnitOption[];
   ariaLabel?: string;
+  /**
+   * Số người tối đa (dòng báo cáo lấy từ kế hoạch: đúng số người kế hoạch). Đủ số mà chọn thêm thì người mới thay
+   * người vắng / người chọn sớm nhất (không khóa danh sách).
+   */
+  maxCount?: number;
+  /** Không có lựa chọn "Cả tổ" (dòng báo cáo lấy từ kế hoạch: chỉ đổi người). */
+  hideWholeUnit?: boolean;
 }
 
 interface WorkerOption {
@@ -100,6 +107,8 @@ export const WorkerSelect = ({
   initialWorkers = [],
   initialGroups = [],
   ariaLabel,
+  maxCount,
+  hideWholeUnit = false,
 }: WorkerSelectProps) => {
   const [keyword, setKeyword] = useState("");
   const debouncedKeyword = useDebouncedValue(
@@ -175,12 +184,16 @@ export const WorkerSelect = ({
           label: group.name,
           title: group.name,
           options: [
-            take({
-              value: wholeValue,
-              label,
-              hint: `${group.count} người`,
-              search: toSearchKey(`${label} ca to ${group.name}`),
-            }),
+            ...(hideWholeUnit
+              ? []
+              : [
+                  take({
+                    value: wholeValue,
+                    label,
+                    hint: `${group.count} người`,
+                    search: toSearchKey(`${label} ca to ${group.name}`),
+                  }),
+                ]),
             ...found
               .filter((member) => member.groupOrgUnitId === orgUnitId)
               .map(toPersonOption)
@@ -192,14 +205,15 @@ export const WorkerSelect = ({
     } else if (members.length > 0) {
       const wholeUnitValue =
         selected.find(isWholeUnitValue) ?? toWholeUnitValue(members.length);
-      result.push(
-        take({
-          value: wholeUnitValue,
-          label: WHOLE_UNIT_LABEL,
-          hint: `${members.length} người`,
-          search: toSearchKey(`${WHOLE_UNIT_LABEL} ca to`),
-        }),
-      );
+      if (!hideWholeUnit)
+        result.push(
+          take({
+            value: wholeUnitValue,
+            label: WHOLE_UNIT_LABEL,
+            hint: `${members.length} người`,
+            search: toSearchKey(`${WHOLE_UNIT_LABEL} ca to`),
+          }),
+        );
       (optionsQuery.data ?? [])
         .map(toPersonOption)
         .filter(visible)
@@ -222,9 +236,11 @@ export const WorkerSelect = ({
           : "Cả tổ";
       result.push(take({ value: item, label, search: toSearchKey(label) }));
     });
+    // Người đang có trên dòng: chỉ thêm khi còn đang chọn (để hiện đúng tên). Đã bỏ / bị thay (vd người vắng) thì không
+    // giữ lại trong danh sách
     initialWorkers.forEach((worker) => {
       const workerValue = toWorkerValue(worker);
-      if (used.has(workerValue)) return;
+      if (used.has(workerValue) || !selected.includes(workerValue)) return;
       result.push(
         take({
           value: workerValue,
@@ -235,7 +251,14 @@ export const WorkerSelect = ({
       );
     });
     return result;
-  }, [members, optionsQuery.data, value, initialWorkers, initialGroups]);
+  }, [
+    members,
+    optionsQuery.data,
+    value,
+    initialWorkers,
+    initialGroups,
+    hideWholeUnit,
+  ]);
 
   /** Người đã chọn nhưng vắng mọi ngày làm của dòng: tô đỏ, ghi "(vắng)". */
   const absentValues = useMemo(
@@ -271,6 +294,20 @@ export const WorkerSelect = ({
     } else if (added.length > 0 && previous.some(isWholeValue)) {
       // Đang "Cả tổ" mà chọn / gõ thêm người: bỏ "Cả tổ"
       result = next.filter((item) => !isWholeValue(item));
+    }
+    // Đủ số người (dòng báo cáo lấy từ kế hoạch) mà chọn thêm: người mới THAY người vắng trước, không có ai vắng thì
+    // thay người chọn sớm nhất → số người luôn đúng kế hoạch, không phải bỏ người cũ rồi mới chọn được người khác
+    if (maxCount && added.length > 0 && result.length > maxCount) {
+      const kept = [...result];
+      const removable = [
+        ...kept.filter((item) => !added.includes(item) && absentValues.has(item)),
+        ...kept.filter((item) => !added.includes(item) && !absentValues.has(item)),
+      ];
+      for (const item of removable) {
+        if (kept.length <= maxCount) break;
+        kept.splice(kept.indexOf(item), 1);
+      }
+      result = kept.slice(-maxCount);
     }
     onChange?.(result);
     setKeyword("");

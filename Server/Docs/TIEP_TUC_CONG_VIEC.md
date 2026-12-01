@@ -45,6 +45,7 @@
 | GĐ 4 – Cập nhật tức thì (16/11) | 🔵 Code xong: SignalR hub `/api/hubs/work-reports`, Client `useWorkReportLiveUpdates` (HUONG_DAN mục 17). IIS cần bật WebSocket Protocol |
 | Xuất Excel (21/11), nhập Excel (27/11 + 29/11) | 🔵 Code xong: xuất (`WorkReportExcelBuilder`); nhập đủ 4 bước (file mẫu phiên bản 2, `/import/preview`, `/validate`, `/commit`, màn xem trước) — HUONG_DAN mục 27. Chưa thử trên DB / trình duyệt |
 | Kế hoạch tự đồng bộ sang báo cáo, hủy công việc (29/11) | 🔵 Code BE + FE xong, build sạch (HUONG_DAN mục 26). Migration `AddWorkReportItemCancel` **chưa chạy lên DB**: `dotnet ef database update --configuration Release` |
+| Người thực hiện ở báo cáo, ngày 1 ngày, bỏ Hủy, báo cáo mở lúc kế hoạch đến hạn (01/12) | 🔵 Code BE + FE xong, build sạch (HUONG_DAN mục 33). Migration `RemoveReportCancelAddPlanWorkersKey` **chưa chạy lên DB** (chạy sau `AddWorkReportItemCancel`); chưa thử trình duyệt |
 | GĐ 3, 5 | ⬜ Chưa làm |
 
 **Lưu ý repo:** `Docs/TEST_GD1_BAO_CAO_TUAN.md` được tạo ở máy khác và **chưa có trong repo** — nhớ commit từ máy đó. `Docs/` đã được tạo lại ở phiên 15/11 (HUONG_DAN, TIEP_TUC, TEST_GD2).

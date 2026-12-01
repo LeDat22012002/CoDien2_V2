@@ -196,19 +196,14 @@ public static partial class WorkReportExcelBuilder
                 break;
             case WorkReportItemDto report:
                 SetNumber(sheet.Cell(row, 11), report.PlannedMinutes);
-                // (12) chưa nhập / đã hủy: để trống (không tính giờ công)
-                SetNumber(sheet.Cell(row, 12), report.IsCancelled ? null : report.ActualMinutes);
+                // (12) chưa nhập: để trống (không tính giờ công)
+                SetNumber(sheet.Cell(row, 12), report.ActualMinutes);
                 // (13) Chênh lệch = kế hoạch − thực tế (âm = làm vượt giờ kế hoạch: chữ đỏ)
                 var diff = sheet.Cell(row, 13);
                 SetNumber(diff, report.DiffMinutes);
                 if (report.DiffMinutes < 0)
                 {
                     diff.Style.Font.FontColor = Red;
-                }
-
-                if (report.IsCancelled)
-                {
-                    cells.Style.Font.Strikethrough = true;
                 }
 
                 if (report.ResultPercent is { } percent)
@@ -220,9 +215,7 @@ public static partial class WorkReportExcelBuilder
 
                 sheet.Cell(row, 15).Value = report.WorkPermit ?? string.Empty;
                 sheet.Cell(row, 16).Value = report.FiveS ?? string.Empty;
-                sheet.Cell(row, 17).Value = report.IsCancelled
-                    ? $"Đã hủy: {report.CancelReason}" + (report.Explanation is { } note ? $"\n{note}" : string.Empty)
-                    : report.Explanation ?? string.Empty;
+                sheet.Cell(row, 17).Value = report.Explanation ?? string.Empty;
                 sheet.Cell(row, 18).Value = report.Note ?? string.Empty;
                 break;
         }

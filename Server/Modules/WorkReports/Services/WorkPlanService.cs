@@ -192,13 +192,13 @@ public class WorkPlanService(
         var context = await formService.GetContextAsync(item.WeeklyFormId, Phase, WorkItemAction.Delete, cancellationToken);
         await support.EnsureRowEngineerAsync(context, item.Engineers, WorkItemAction.Delete, cancellationToken);
 
-        // Dòng báo cáo đã nhập số liệu / đã hủy: không xóa kế hoạch (mất số liệu báo cáo)
+        // Dòng báo cáo đã nhập số liệu: không xóa kế hoạch (mất số liệu báo cáo)
         if (await reportItemRepository.GetByPlanItemIdAsync(id, cancellationToken) is { } report
             && WorkReportPlanSync.HasReportData(report))
         {
             throw new BusinessException(
                 $"Dòng kế hoạch {item.Code} đã có số liệu báo cáo ({report.Code}), không xóa được. "
-                + "Việc không thực hiện thì bấm Hủy ở báo cáo.");
+                + "Việc không thực hiện thì để trống giờ thực tế (12) và ghi lý do ở Diễn giải (17) của báo cáo.");
         }
 
         foreach (var material in await materialRepository.FindByItemIdsAsync([id], cancellationToken))

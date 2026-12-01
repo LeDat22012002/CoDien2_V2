@@ -5,11 +5,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
-  cancelReportItem,
   commitWorkReportImport,
   previewWorkReportImport,
   validateWorkReportImport,
-  restoreReportItem,
   createMaterialPurpose,
   createPlanItem,
   createReportItem,
@@ -645,26 +643,6 @@ export const useDeleteReportItem = () => {
   return useMutation({
     mutationFn: (id: number) => deleteReportItem(id),
     onSuccess: invalidate,
-  });
-};
-
-/** Hủy (reason) / bỏ hủy (reason undefined) dòng báo cáo lấy từ kế hoạch. */
-export const useCancelReportItem = () => {
-  const invalidate = useInvalidateData();
-  return useMutation({
-    mutationFn: ({
-      id,
-      rowVersion,
-      reason,
-    }: {
-      id: number;
-      rowVersion: string;
-      reason?: string;
-    }) =>
-      reason === undefined
-        ? restoreReportItem(id, rowVersion)
-        : cancelReportItem(id, { reason, rowVersion }),
-    onSettled: invalidate,
   });
 };
 

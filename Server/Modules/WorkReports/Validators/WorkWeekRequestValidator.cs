@@ -37,6 +37,13 @@ public static class WorkWeekRequestValidator
                 [$"Hạn báo cáo phải từ {week.StartDate:dd/MM/yyyy} đến hết ngày {weekEnd.AddDays(MaxDaysAroundWeek):dd/MM/yyyy}."];
         }
 
+        // Báo cáo mở lúc kế hoạch đến hạn → hạn báo cáo phải sau hạn kế hoạch
+        if (request.PlanDeadlineAt is { } plan && request.ReportDeadlineAt is { } report && report <= plan
+            && !errors.ContainsKey("reportDeadlineAt"))
+        {
+            errors["reportDeadlineAt"] = ["Hạn báo cáo phải sau hạn kế hoạch (báo cáo mở lúc kế hoạch đến hạn)."];
+        }
+
         errors.ThrowIfInvalid();
     }
 }

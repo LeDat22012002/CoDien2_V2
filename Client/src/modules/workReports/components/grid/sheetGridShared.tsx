@@ -318,10 +318,50 @@ export const commonConflictFields = (
   },
 ];
 
-/** Ô người thực hiện khi xem: "Cả tổ" (rê chuột xem danh sách) hoặc tên từng người, mỗi người 1 dòng. */
-const renderWorkers = (item?: WorkItemBase) => {
+/** "02/12, 03/12" từ ngày yyyy-MM-dd. */
+const shortDates = (dates: string[]) =>
+  dates.map((date) => dayjs(date).format("DD/MM")).join(", ");
+
+/**
+ * Ô người thực hiện khi xem: "Cả tổ" (rê chuột xem danh sách) hoặc tên từng người.
+ * Báo cáo: người vắng ngày của dòng (tab Nhân sự tổ) chữ đỏ; dòng từ kế hoạch chưa chọn đủ người: chữ đỏ "Chọn n người".
+ */
+const renderWorkers = (item?: WorkItemBase & { requiredWorkerCount?: number | null }) => {
   if (!item) return null;
   const names = item.workers.map((worker) => worker.displayName);
+  const required = item.requiredWorkerCount;
+  if (!item.isWholeUnit && required && item.workers.length !== required) {
+    return (
+      <span className="font-medium text-error">
+        {item.workers.length === 0
+          ? `Chọn ${required} người`
+          : `${names.join(", ")} (cần ${required} người)`}
+      </span>
+    );
+  }
+  if (!item.isWholeUnit && item.workers.some((worker) => worker.absentDates?.length)) {
+    return (
+      <span className="whitespace-pre-line wrap-break-word">
+        {item.workers.map((worker, index) => {
+          const absent = worker.absentDates ?? [];
+          return (
+            <span key={`${worker.employeeId ?? worker.displayName}-${index}`}>
+              {index > 0 && ", "}
+              {absent.length > 0 ? (
+                <Tooltip title={`Vắng ${shortDates(absent)} (tab Nhân sự tổ): đổi người khác`}>
+                  <span className="cursor-help font-medium text-error">
+                    {worker.displayName}
+                  </span>
+                </Tooltip>
+              ) : (
+                worker.displayName
+              )}
+            </span>
+          );
+        })}
+      </span>
+    );
+  }
   if (item.isWholeUnit) {
     return (
       <Tooltip title={names.join(", ")}>
@@ -640,6 +680,11 @@ interface CommonColumnContext<TRow> {
   editingWholeGroups?: OrgUnitOption[];
   /** Dòng đang sửa nhưng cột (1)–(10) chỉ xem (vd dòng báo cáo lấy từ kế hoạch). */
   isLeadingLocked?: (row: TRow) => boolean;
+  /**
+   * Dòng báo cáo lấy từ kế hoạch (không "Cả tổ"): (9) vẫn sửa được dù (1)–(10) khóa; số người phải chọn
+   * (requiredWorkerCount, null = không giới hạn). undefined = theo isLeadingLocked.
+   */
+  workersEditOf?: (row: TRow) => { required?: number | null } | undefined;
   /** (8) Cho gõ số người khi (9) trống (kế hoạch: chưa biết ai làm). */
   allowManualWorkerCount?: boolean;
   /** Bọc giá trị ô khi xem (vd ô trống bấm để nhập ngay); không có = hiện giá trị. */
@@ -651,22 +696,6 @@ interface CommonColumnContext<TRow> {
   onSave: () => void;
 }
 
-const isSunday = (date: Dayjs) => date.day() === 0;
-
-/**
- * Tổ hành chính (HC) làm thứ 2 → thứ 7: khoảng ngày chỉ trong T2–T7; làm Chủ nhật thì chọn riêng 1 ngày
- * (bắt đầu = kết thúc = CN). Đúng khi khoảng ngày có Chủ nhật mà không phải đúng 1 ngày CN.
- */
-export const isInvalidHcRange = (start: Dayjs, end: Dayjs) => {
-  if (start.isSame(end, "day")) return false;
-  for (let day = start; !day.isAfter(end, "day"); day = day.add(1, "day")) {
-    if (isSunday(day)) return true;
-  }
-  return false;
-};
-
-const HC_SUNDAY_MESSAGE =
-  "Tổ HC: ngày kết thúc không được là Chủ nhật (làm Chủ nhật thì chọn riêng 1 ngày CN)";
 
 /** Ô đang sửa thì hiện control, không thì hiện giá trị; locked = cột chỉ xem của dòng đang sửa. */
 const makeCell =
@@ -799,46 +828,34 @@ export const commonLeadingColumns = <TRow,>(
       key: "dates",
       width: 150,
       align: "center",
-      render: (_, row) => {
-        // Tổ HC: khoảng T2–T7, CN chọn riêng 1 ngày. Không khóa ngày trên lịch (lịch chỉ biết ngày đầu khi vừa chọn
-        // trong lần mở đó, giữ ngày đầu mặc định rồi chọn CN thì lịch tự bỏ ngày kết thúc mà không báo): cho chọn,
-        // sai thì báo lỗi ngay dưới ô (kiểm tra khi đổi giá trị) và không cho lưu
-        const isHc = ctx.laborTypeOf(row) === "HC";
-        return cell(
+      render: (_, row) =>
+        // 01/12/2026: mỗi dòng chỉ 1 ngày (việc nhiều ngày thì mỗi ngày 1 dòng). Giá trị form vẫn là [ngày, ngày];
+        // dòng cũ nhiều ngày hiện ngày bắt đầu, lưu lại thành 1 ngày
+        cell(
           row,
           <Form.Item
             name="dates"
             className="mb-0"
-            rules={[
-              { required: true, message: "Chọn ngày" },
-              {
-                validator: (_, value?: [Dayjs, Dayjs]) =>
-                  isHc && value && isInvalidHcRange(value[0], value[1])
-                    ? Promise.reject(new Error(HC_SUNDAY_MESSAGE))
-                    : Promise.resolve(),
-              },
-            ]}
+            rules={[{ required: true, message: "Chọn ngày" }]}
+            getValueProps={(value?: [Dayjs, Dayjs]) => ({ value: value?.[0] })}
+            normalize={(value?: Dayjs | null) => (value ? [value, value] : undefined)}
           >
-            <DatePicker.RangePicker
-              aria-label="Ngày bắt đầu – ngày kết thúc"
-              placeholder={["Bắt đầu", "Kết thúc"]}
-              format="DD/MM"
+            <DatePicker
+              aria-label="Ngày thực hiện"
+              placeholder="Chọn ngày"
+              format="DD/MM/YYYY"
               className="w-full"
               allowClear={false}
               minDate={dayjs(week.startDate)}
               maxDate={dayjs(week.endDate)}
-              defaultPickerValue={[
-                dayjs(week.startDate),
-                dayjs(week.startDate),
-              ]}
+              defaultPickerValue={dayjs(week.startDate)}
             />
           </Form.Item>,
           () => {
             const item = ctx.itemOf(row);
             return item ? formatDateRange(item.startDate, item.endDate) : null;
           },
-        );
-      },
+        ),
     }),
     {
       title: "Nhân sự thực hiện (Người)",
@@ -897,18 +914,45 @@ export const commonLeadingColumns = <TRow,>(
           key: "workers",
           width: 220,
           align: "center",
-          render: (_, row) =>
-            cell(
-              row,
-              <Form.Item name="workers" className="mb-0">
-                <WorkerSelect
-                  unitId={ctx.unitIdOf(row)}
-                  initialWorkers={ctx.editingWorkers}
-                  initialGroups={ctx.editingWholeGroups}
-                />
-              </Form.Item>,
-              () => renderWorkers(ctx.itemOf(row)),
-            ),
+          render: (_, row) => {
+            if (ctx.isHeaderRow(row)) return null;
+            // Dòng báo cáo lấy từ kế hoạch: (9) đổi người được (đúng số người kế hoạch), không chọn "Cả tổ"
+            const workersEdit = ctx.workersEditOf?.(row);
+            const required = workersEdit?.required ?? undefined;
+            if (ctx.isEditingRow(row) && (workersEdit || !ctx.isLeadingLocked?.(row)))
+              return (
+                <Form.Item
+                  name="workers"
+                  className="mb-0"
+                  rules={
+                    required
+                      ? [
+                          {
+                            validator: (_, value?: string[]) =>
+                              (value ?? []).length === required
+                                ? Promise.resolve()
+                                : Promise.reject(
+                                    new Error(`Chọn đúng ${required} người (theo kế hoạch)`),
+                                  ),
+                          },
+                        ]
+                      : undefined
+                  }
+                >
+                  <WorkerSelect
+                    unitId={ctx.unitIdOf(row)}
+                    initialWorkers={ctx.editingWorkers}
+                    initialGroups={ctx.editingWholeGroups}
+                    maxCount={required}
+                    hideWholeUnit={workersEdit !== undefined}
+                  />
+                </Form.Item>
+              );
+            const display = renderWorkers(ctx.itemOf(row));
+            return ctx.renderFillable
+              ? ctx.renderFillable(row, "workers", display)
+              : display;
+          },
         }),
         leaf({
           title: headerTitle("KS phụ trách", 10),

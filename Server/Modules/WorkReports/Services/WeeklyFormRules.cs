@@ -11,7 +11,7 @@ public readonly record struct PhaseState(string Status, DateTime DeadlineAt, boo
 /// <summary>
 /// Quy tắc mở/khóa form (tính tại thời điểm gọi, không phụ thuộc tác vụ nền):
 /// - Kế hoạch tuần W: mở từ khi tạo form tới hạn kế hoạch hiệu lực (hạn riêng xưởng → hạn chung).
-/// - Báo cáo tuần W: mở từ 00:00 thứ 2 của tuần W tới hạn báo cáo hiệu lực.
+/// - Báo cáo tuần W: mở từ lúc kế hoạch tuần W đến hạn (hạn kế hoạch hiệu lực) tới hạn báo cáo hiệu lực.
 /// - Đã quá hạn: khóa với mọi người; người có quyền unlock mở khóa (UnlockedUntil) thì mở lại tới thời điểm đó.
 /// </summary>
 public static class WeeklyFormRules
@@ -24,9 +24,15 @@ public static class WeeklyFormRules
 
     public static PhaseState GetReportState(WeeklyForm form, WorkWeek week, DateTime now)
     {
-        var (_, deadline) = WorkWeekService.GetEffectiveDeadlines(week, form.WorkshopId);
-        return Evaluate(week.StartDate.ToDateTime(TimeOnly.MinValue), deadline, form.ReportUnlockedUntil, now);
+        var (planDeadline, deadline) = WorkWeekService.GetEffectiveDeadlines(week, form.WorkshopId);
+        return Evaluate(ReportOpensAt(planDeadline), deadline, form.ReportUnlockedUntil, now);
     }
+
+    /// <summary>
+    /// Báo cáo tuần W mở đúng lúc kế hoạch tuần W đến hạn (01/12/2026; trước đó: 00:00 T2 của tuần W). Kế hoạch được mở
+    /// khóa sau hạn thì 2 giai đoạn cùng mở, sửa kế hoạch vẫn đồng bộ sang báo cáo.
+    /// </summary>
+    public static DateTime ReportOpensAt(DateTime planDeadline) => planDeadline;
 
     public static PhaseState GetState(WeeklyForm form, WorkWeek week, string phase, DateTime now) =>
         phase == WorkReportPhases.Plan ? GetPlanState(form, week, now) : GetReportState(form, week, now);
@@ -68,7 +74,7 @@ public static class WeeklyFormRules
 
     private static PhaseState Evaluate(DateTime? openFrom, DateTime deadline, DateTime? unlockedUntil, DateTime now)
     {
-        if (openFrom is { } start && now < start)
+        if (openFrom is { } start && now <= start)
         {
             return new PhaseState(FormPhaseStatuses.NotStarted, deadline);
         }

@@ -6,14 +6,14 @@ using Server.Modules.WorkReports.Repositories.Interfaces;
 using Server.Modules.WorkReports.Services.Interfaces;
 using Server.Modules.WorkReports.Validators;
 using Server.Shared.Exceptions;
-using Server.Shared.Services;
 
 namespace Server.Modules.WorkReports.Services;
 
 /// <summary>
 /// Báo cáo tuần. Dòng kế hoạch tự đồng bộ sang báo cáo khi báo cáo mở (<see cref="WorkReportPlanSync"/>): chỉ nhập
-/// (12)–(18), không xóa, việc không làm thì hủy kèm lý do (không tính giờ công). Việc phát sinh thêm/sửa/xóa tự do.
-/// Giờ công thực tế chưa nhập chưa được tính.
+/// (9) người thực hiện (đúng số người kế hoạch) và (12)–(18), không xóa; việc không làm thì ghi lý do ở (17), để trống
+/// (12). Việc phát sinh thêm/sửa/xóa tự do. Giờ công thực tế chưa nhập chưa được tính. Người thực hiện vắng ngày làm
+/// của dòng (tab Nhân sự tổ) → không lưu được.
 /// </summary>
 public class WorkReportService(
     IWorkReportItemRepository itemRepository,
@@ -24,7 +24,6 @@ public class WorkReportService(
     WorkItemSupport support,
     WorkReportPlanSync planSync,
     IWorkReportNotifier notifier,
-    ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork,
     IWorkReportAbsenceRepository absenceRepository) : IWorkReportService
 {
@@ -70,12 +69,11 @@ public class WorkReportService(
                         return itemDto;
                     })
                     .ToList();
-                var counted = formItems.Where(x => !x.IsCancelled).ToList();
                 var dto = WeeklyFormService.ToFormDto<WeeklyReportFormDto>(
                     context,
                     formItems.Count,
-                    counted.Sum(x => x.PlannedMinutes ?? 0),
-                    counted.Sum(x => x.EffectiveActualMinutes));
+                    formItems.Sum(x => x.PlannedMinutes ?? 0),
+                    formItems.Sum(x => x.EffectiveActualMinutes));
                 dto.Items = formItems;
                 if (absencesByUnit is not null)
                 {
@@ -83,7 +81,6 @@ public class WorkReportService(
                         context.Form, context.Week.StartDate, context.Week.EndDate,
                         absencesByUnit[context.Form.WorkReportUnitId].ToList(),
                         itemsByForm[context.Form.Id]
-                            .Where(WorkItemMapper.IsCounted)
                             .Select(x => new AttendanceWork(x.StartDate, x.EndDate, WorkItemMapper.EffectiveActualMinutes(x))));
                 }
 
@@ -91,6 +88,8 @@ public class WorkReportService(
             }).ToList();
 
             await support.FillUpdatedByNamesAsync(forms.SelectMany(x => x.Items), cancellationToken);
+            // Người thực hiện vắng ngày làm của dòng: Client hiện tên đỏ
+            await support.FillAbsentDatesAsync(forms.SelectMany(x => x.Items).ToList(), cancellationToken);
             IReadOnlySet<int> usedCategoryIds = items.Select(x => x.WorkCategoryId).ToHashSet();
             return (forms, usedCategoryIds);
         }, cancellationToken);
@@ -101,8 +100,7 @@ public class WorkReportService(
             await formService.GetVisibleFormsAsync(request.WorkshopId, request.WeekId, Phase, request.UnitId, cancellationToken),
             cancellationToken);
 
-        // Dòng đã hủy không tính (cả giờ công, số dòng, vật tư). Lọc ngày thực hiện: chỉ dòng có khoảng ngày giao với
-        // khoảng lọc, vật tư theo các dòng đó
+        // Lọc ngày thực hiện: chỉ dòng có khoảng ngày giao với khoảng lọc, vật tư theo các dòng đó
         var countedIds = new HashSet<int>();
         return await formService.BuildSummaryAsync(
             request,
@@ -110,7 +108,7 @@ public class WorkReportService(
             async formIds =>
             {
                 var items = (await itemRepository.GetByFormIdsAsync(formIds, cancellationToken))
-                    .Where(x => WorkItemMapper.IsCounted(x) && request.InDateRange(x.StartDate, x.EndDate))
+                    .Where(x => request.InDateRange(x.StartDate, x.EndDate))
                     .ToList();
                 countedIds.UnionWith(items.Select(x => x.Id));
                 return items
@@ -133,6 +131,7 @@ public class WorkReportService(
 
         var category = await support.GetUsableCategoryAsync(request.WorkCategoryId, context.Form.WorkshopId, cancellationToken);
         var workers = await support.BuildWorkersAsync(request, context.Form, cancellationToken);
+        await EnsurePresentAsync(request, workers, cancellationToken);
         var wholeGroups = await support.ResolveWholeGroupsAsync(request, context.Form, cancellationToken);
         var engineers = await support.ResolveEngineersAsync(request, context.Form, null, cancellationToken);
         var equipment = await support.ResolveEquipmentAsync(request.EquipmentCode, cancellationToken);
@@ -165,11 +164,6 @@ public class WorkReportService(
     public async Task<WorkReportItemDto> UpdateAsync(int id, UpdateReportItemRequest request, CancellationToken cancellationToken)
     {
         var (item, context) = await LoadForChangeAsync(id, request.RowVersion, cancellationToken);
-        if (item.IsCancelled)
-        {
-            throw new BusinessException("Dòng này đã hủy. Bỏ hủy trước khi nhập số liệu.");
-        }
-
         Normalize(request);
         var isUnplanned = item.PlanItemId is null;
         WorkCategory? newCategory = null;
@@ -183,6 +177,7 @@ public class WorkReportService(
             }
 
             var workers = await support.BuildWorkersAsync(request, context.Form, cancellationToken);
+            await EnsurePresentAsync(request, workers, cancellationToken);
             var wholeGroups = await support.ResolveWholeGroupsAsync(request, context.Form, cancellationToken);
             var engineers = await support.ResolveEngineersAsync(request, context.Form, item.Engineers, cancellationToken);
             var equipment = await support.ResolveEquipmentAsync(request.EquipmentCode, cancellationToken);
@@ -195,48 +190,23 @@ public class WorkReportService(
         }
         else
         {
-            // Dòng từ kế hoạch: cột (1)–(11) theo kế hoạch, chỉ nhận (12)(14)–(18)
-            WorkItemRequestValidator.ValidateReportResult(request);
+            // Dòng từ kế hoạch: cột (1)–(11) theo kế hoạch, chỉ nhận (9) (đúng số người kế hoạch; "Cả tổ" theo kế hoạch)
+            // và (12)(14)–(18)
+            WorkItemRequestValidator.ValidateReportResult(
+                request, WorkItemMapper.RequiredWorkerCount(item), checkWorkers: !item.IsWholeUnit);
+            if (!item.IsWholeUnit)
+            {
+                request.IsWholeUnit = false;
+                var workers = await support.BuildWorkersAsync(request, context.Form, cancellationToken);
+                await support.EnsureWorkersPresentAsync(workers, item.StartDate, item.EndDate, cancellationToken);
+                WorkItemSupport.SetWorkers(item, workers, () => new WorkReportItemWorker());
+            }
+
             item.Note = request.Note;
         }
 
         ApplyResultFields(item, request);
         await SaveChangeAsync(item, context, request.RowVersion, newCategory, cancellationToken);
-        return await ToDtoAsync(item, cancellationToken);
-    }
-
-    public async Task<WorkReportItemDto> CancelAsync(int id, CancelReportItemRequest request, CancellationToken cancellationToken)
-    {
-        var (item, context) = await LoadForChangeAsync(id, request.RowVersion, cancellationToken);
-        if (item.PlanItemId is null)
-        {
-            throw new BusinessException("Chỉ hủy được việc trong kế hoạch. Việc phát sinh không làm thì xóa dòng.");
-        }
-
-        request.Reason = request.Reason?.Trim();
-        WorkItemRequestValidator.ValidateCancel(request);
-
-        item.IsCancelled = true;
-        item.CancelReason = request.Reason;
-        item.CancelledAt = DateTime.UtcNow;
-        item.CancelledBy = currentUserService.UserName;
-        await SaveChangeAsync(item, context, request.RowVersion, null, cancellationToken);
-        return await ToDtoAsync(item, cancellationToken);
-    }
-
-    public async Task<WorkReportItemDto> RestoreAsync(int id, RestoreReportItemRequest request, CancellationToken cancellationToken)
-    {
-        var (item, context) = await LoadForChangeAsync(id, request.RowVersion, cancellationToken);
-        if (!item.IsCancelled)
-        {
-            throw new BusinessException("Dòng này chưa hủy.");
-        }
-
-        item.IsCancelled = false;
-        item.CancelReason = null;
-        item.CancelledAt = null;
-        item.CancelledBy = null;
-        await SaveChangeAsync(item, context, request.RowVersion, null, cancellationToken);
         return await ToDtoAsync(item, cancellationToken);
     }
 
@@ -247,7 +217,7 @@ public class WorkReportService(
         var context = await formService.GetContextAsync(item.WeeklyFormId, Phase, WorkItemAction.Delete, cancellationToken);
         if (item.PlanItemId is not null)
         {
-            throw new BusinessException("Không xóa được việc trong kế hoạch. Việc không thực hiện thì bấm Hủy và ghi lý do.");
+            throw new BusinessException("Không xóa được việc trong kế hoạch. Việc không thực hiện thì để trống giờ thực tế (12) và ghi lý do ở Diễn giải (17).");
         }
 
         await support.EnsureRowEngineerAsync(context, item.Engineers, WorkItemAction.Delete, cancellationToken);
@@ -316,6 +286,15 @@ public class WorkReportService(
         await notifier.FormChangedAsync(context.Form, Phase);
     }
 
+    /// <summary>Báo cáo: người thực hiện chọn lẻ (không "Cả tổ") không được vắng ngày làm của dòng.</summary>
+    private Task EnsurePresentAsync(
+        ReportItemRequest request, IReadOnlyList<(int? EmployeeId, string DisplayName)> workers,
+        CancellationToken cancellationToken) =>
+        request.IsWholeUnit
+            ? Task.CompletedTask
+            : support.EnsureWorkersPresentAsync(
+                workers, request.StartDate!.Value, request.EndDate ?? request.StartDate.Value, cancellationToken);
+
     /// <summary>Cột nhập ở báo cáo: (12)(14)–(17).</summary>
     private static void ApplyResultFields(WorkReportItem item, ReportItemRequest request)
     {
@@ -350,6 +329,7 @@ public class WorkReportService(
         }
 
         await support.FillUpdatedByNamesAsync([dto], cancellationToken);
+        await support.FillAbsentDatesAsync([dto], cancellationToken);
         return dto;
     }
 }

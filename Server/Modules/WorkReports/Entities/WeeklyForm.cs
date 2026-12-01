@@ -78,7 +78,7 @@ public static class WorkReportPhases
 /// <summary>Trạng thái 1 giai đoạn của form tại thời điểm xem.</summary>
 public static class FormPhaseStatuses
 {
-    /// <summary>Chưa tới lúc nhập (báo cáo trước thứ 2 của tuần).</summary>
+    /// <summary>Chưa tới lúc nhập (báo cáo trước khi kế hoạch cùng tuần đến hạn).</summary>
     public const string NotStarted = "NOT_STARTED";
 
     public const string Open = "OPEN";

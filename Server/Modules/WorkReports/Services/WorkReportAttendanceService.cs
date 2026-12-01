@@ -44,7 +44,6 @@ public class WorkReportAttendanceService(
         var week = await weekService.GetByIdAsync(request.WeekId, request.WorkshopId, cancellationToken);
         var formIds = contexts.Select(x => x.Form.Id).ToList();
         var works = (await reportItemRepository.GetByFormIdsAsync(formIds, cancellationToken))
-            .Where(WorkItemMapper.IsCounted)
             .ToLookup(
                 x => x.WeeklyFormId,
                 x => new AttendanceWork(x.StartDate, x.EndDate, WorkItemMapper.EffectiveActualMinutes(x)));

@@ -296,19 +296,6 @@ export const createReportItem = (formId: number, request: ReportItemRequest) =>
     request,
   );
 
-/** Hủy việc kế hoạch không thực hiện (lý do bắt buộc). RowVersion lệch → 409. */
-export const cancelReportItem = (
-  id: number,
-  request: { reason: string; rowVersion: string },
-) =>
-  httpPost<WorkReportItem>(`/work-reports/report/items/${id}/cancel`, request);
-
-/** Bỏ hủy. */
-export const restoreReportItem = (id: number, rowVersion: string) =>
-  httpPost<WorkReportItem>(`/work-reports/report/items/${id}/restore`, {
-    rowVersion,
-  });
-
 export const updateReportItem = (
   id: number,
   request: UpdateReportItemRequest,

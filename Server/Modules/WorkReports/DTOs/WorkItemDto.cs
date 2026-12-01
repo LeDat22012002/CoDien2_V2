@@ -99,19 +99,17 @@ public class WorkReportItemDto : WorkItemDtoBase
     /// <summary>(12) Giá trị đã nhập (null = chưa nhập, chưa tính giờ công).</summary>
     public decimal? ActualMinutes { get; set; }
 
-    /// <summary>(12) dùng để cộng: thực tế đã nhập; chưa nhập hoặc đã hủy = 0.</summary>
+    /// <summary>(12) dùng để cộng: thực tế đã nhập; chưa nhập = 0.</summary>
     public decimal EffectiveActualMinutes { get; set; }
 
-    /// <summary>(13) Chênh lệch = kế hoạch − thực tế (âm = làm vượt giờ kế hoạch); null khi chưa nhập thực tế / đã hủy.</summary>
+    /// <summary>(13) Chênh lệch = kế hoạch − thực tế (âm = làm vượt giờ kế hoạch); null khi chưa nhập thực tế.</summary>
     public decimal? DiffMinutes { get; set; }
 
-    /// <summary>Việc kế hoạch không thực hiện: không tính giờ công báo cáo.</summary>
-    public bool IsCancelled { get; set; }
-
-    public string? CancelReason { get; set; }
-    public DateTime? CancelledAt { get; set; }
-    public string? CancelledBy { get; set; }
-    public string? CancelledByName { get; set; }
+    /// <summary>
+    /// Dòng từ kế hoạch (không "Cả tổ"): số người thực hiện phải chọn ở báo cáo = số người kế hoạch (số tên hoặc số nhập
+    /// tay). Null = không giới hạn (việc phát sinh, "Cả tổ", kế hoạch không ghi người).
+    /// </summary>
+    public int? RequiredWorkerCount { get; set; }
 
     public decimal? ResultPercent { get; set; }
     public string? WorkPermit { get; set; }
@@ -134,6 +132,12 @@ public class WorkItemWorkerDto
 
     /// <summary>Tên hiện tại của nhân viên (nếu có Id) hoặc tên đã gõ.</summary>
     public string DisplayName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Chỉ dòng báo cáo (01/12/2026): ngày vắng (tab Nhân sự tổ) trong khoảng ngày (7) của dòng. Có ngày vắng = tên hiện đỏ,
+    /// phải đổi người mới lưu được.
+    /// </summary>
+    public IReadOnlyList<DateOnly> AbsentDates { get; set; } = [];
 }
 
 /// <summary>1 KTV (kỹ sư) để hiển thị / chọn ở cột (10).</summary>
@@ -240,19 +244,19 @@ public class UpdatePlanItemRequest : PlanItemRequest
 }
 
 /// <summary>
-/// Dòng báo cáo. Việc phát sinh: nhận mọi cột, (11) bắt buộc. Dòng từ kế hoạch: chỉ nhận (12)(14)–(18), các cột khác
-/// theo kế hoạch (bỏ qua giá trị gửi lên).
+/// Dòng báo cáo. Việc phát sinh: nhận mọi cột, (11) bắt buộc. Dòng từ kế hoạch: chỉ nhận (9) Workers (đúng số người kế
+/// hoạch; "Cả tổ" thì bỏ qua) và (12)(14)–(18), các cột khác theo kế hoạch (bỏ qua giá trị gửi lên).
 /// </summary>
 public class ReportItemRequest : WorkItemRequestBase
 {
     /// <summary>(11) Giờ công kế hoạch người nhập tự điền cho dòng thêm ở báo cáo (bắt buộc); bỏ qua với dòng từ kế hoạch.</summary>
     public decimal? PlannedMinutes { get; set; }
 
-    /// <summary>(12) Trống = bằng giờ kế hoạch.</summary>
+    /// <summary>(12) Trống = chưa nhập, chưa tính giờ công.</summary>
     public decimal? ActualMinutes { get; set; }
     public decimal? ResultPercent { get; set; }
 
-    /// <summary>"Có" | "Không" | null (nhận cả "co", "khong").</summary>
+    /// <summary>"Có GPLV" | "Không cần GPLV" | "Chưa có GPLV" | null (nhận cả cách viết tắt).</summary>
     public string? WorkPermit { get; set; }
 
     public string? FiveS { get; set; }
@@ -260,20 +264,6 @@ public class ReportItemRequest : WorkItemRequestBase
 }
 
 public class UpdateReportItemRequest : ReportItemRequest
-{
-    public string RowVersion { get; set; } = string.Empty;
-}
-
-/// <summary>Hủy dòng báo cáo lấy từ kế hoạch (việc không thực hiện).</summary>
-public class CancelReportItemRequest
-{
-    public string? Reason { get; set; }
-
-    public string RowVersion { get; set; } = string.Empty;
-}
-
-/// <summary>Bỏ hủy dòng báo cáo.</summary>
-public class RestoreReportItemRequest
 {
     public string RowVersion { get; set; } = string.Empty;
 }

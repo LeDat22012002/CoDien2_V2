@@ -1,8 +1,7 @@
-import { PlusOutlined, StopOutlined, UndoOutlined } from "@ant-design/icons";
+import { PlusOutlined } from "@ant-design/icons";
 import {
   App,
   AutoComplete,
-  Button,
   ConfigProvider,
   Form,
   Input,
@@ -24,11 +23,7 @@ import { toApiError } from "@/shared/api/axiosClient";
 import { useTableScrollY } from "@/shared/hooks/useTableScrollY";
 import { applyServerErrors } from "@/shared/utils/formErrors";
 import { MinutesInput } from "@/modules/workReports/components/MinutesInput";
-import {
-  EMPTY_TEXT,
-  formatUtcDateTime,
-  formatNumber,
-} from "@/shared/utils/format";
+import { EMPTY_TEXT, formatNumber } from "@/shared/utils/format";
 // import { AttendanceWarning } from "@/modules/workReports/components/attendance/AttendanceWarning";
 import { notify } from "@/shared/utils/notify";
 import {
@@ -44,7 +39,6 @@ import {
   EditingActions,
   ItemActions,
 } from "@/modules/workReports/components/grid/GridRowActions";
-import { CancelReportItemModal } from "@/modules/workReports/components/grid/CancelReportItemModal";
 import {
   SheetGroupHeader,
   SheetSectionHeader,
@@ -71,7 +65,6 @@ import {
   type SheetSection,
 } from "@/modules/workReports/components/grid/sheetGridShared";
 import {
-  CANCELLED_ROW_CLASS,
   EDITING_ROW_CLASS,
   UNPLANNED_ROW_CLASS,
   SHEET_TABLE_CLASS,
@@ -82,7 +75,6 @@ import {
   WORK_PERMIT_OPTIONS,
 } from "@/modules/workReports/constants/workReportOptions";
 import {
-  useCancelReportItem,
   useDeleteReportItem,
   useSaveReportItem,
 } from "@/modules/workReports/hooks/useWorkReportQueries";
@@ -114,16 +106,18 @@ const isFilled = (item: WorkReportItem) =>
 
 /**
  * Ô của dòng chưa nhập: bấm (hoặc Enter) để nhập ngay. value: giá trị mặc định chép từ kế hoạch (GPLV, 5S) hiện thay
- * chữ "Nhập".
+ * chữ "Nhập"; children: nội dung riêng (vd người thực hiện theo kế hoạch, tên vắng chữ đỏ).
  */
 const FillCell = ({
   label,
   onFill,
   value,
+  children,
 }: {
   label: string;
   onFill: () => void;
   value?: string | null;
+  children?: ReactNode;
 }) => (
   <div
     role="button"
@@ -139,7 +133,9 @@ const FillCell = ({
     }}
     className="flex min-h-7 w-full cursor-text items-center justify-center rounded border border-dashed border-border text-text-secondary transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary focus-visible:border-primary focus-visible:outline-none"
   >
-    {value ? (
+    {children ? (
+      <span className="px-1 text-text">{children}</span>
+    ) : value ? (
       <span className="whitespace-pre-wrap break-words px-1 text-text">
         {value}
       </span>
@@ -147,19 +143,6 @@ const FillCell = ({
       <span className="text-xs">Nhập</span>
     )}
   </div>
-);
-
-/** Tooltip của nhãn "Đã hủy": lý do, người hủy. */
-const cancelTooltip = (item: WorkReportItem) => (
-  <>
-    <div className="font-semibold">Đã hủy · {item.code}</div>
-    <div>
-      Người hủy: {item.cancelledByName ?? item.cancelledBy ?? "không rõ"}
-      {item.cancelledAt ? ` · ${formatUtcDateTime(item.cancelledAt)}` : ""}
-    </div>
-    <div className="whitespace-pre-line">Lý do: {item.cancelReason}</div>
-    {/* <div className="opacity-75">Không tính giờ công báo cáo.</div> */}
-  </>
 );
 
 interface ReportGridTableProps {
@@ -174,8 +157,9 @@ interface ReportGridTableProps {
 
 /**
  * Bảng BÁO CÁO tuần (AntD Table, giống sheet Excel). Dòng kế hoạch tự đồng bộ vào báo cáo khi báo cáo mở: chỉ nhập
- * (12)–(18), không xóa, việc không làm thì Hủy kèm lý do (không tính giờ công). Việc phát sinh (nhãn "Phát sinh")
- * thêm / sửa / xóa mọi cột. Quyền theo canCreate/canUpdate/canDelete; dòng lưu xong là trang xem thấy ngay.
+ * (9) người thực hiện (đúng số người kế hoạch; người vắng chữ đỏ, phải đổi mới lưu được) và (12)–(18), không xóa;
+ * việc không làm thì để trống (12), ghi lý do ở (17). Việc phát sinh (nền cam nhạt) thêm / sửa / xóa mọi cột.
+ * Quyền theo canCreate/canUpdate/canDelete; dòng lưu xong là trang xem thấy ngay.
  */
 export const ReportGridTable = ({
   grid,
@@ -200,9 +184,6 @@ export const ReportGridTable = ({
     editor;
   const saveMutation = useSaveReportItem();
   const deleteMutation = useDeleteReportItem();
-  const cancelMutation = useCancelReportItem();
-  /** Dòng đang mở hộp thoại hủy. */
-  const [cancelling, setCancelling] = useState<WorkReportItem>();
   /** Ô cần focus sau khi bấm ô trống để nhập (control chỉ có sau khi dòng vào chế độ sửa). */
   const pendingFocusRef = useRef<keyof RowFormValues>(undefined);
 
@@ -217,7 +198,7 @@ export const ReportGridTable = ({
 
   const canEditAny = forms.some((form) => form.canEditNow);
 
-  /** Dòng từ kế hoạch đang sửa: cột (1)–(11) chỉ xem. */
+  /** Dòng từ kế hoạch đang sửa: cột (1)–(11) chỉ xem, trừ (9) (đổi người, không "Cả tổ"). */
   const isPlanRow = (row: Row) => row.kind === "item" && !row.item.isUnplanned;
 
   useEffect(() => {
@@ -234,14 +215,13 @@ export const ReportGridTable = ({
   const canQuickFill = (row: Row) =>
     row.kind === "item" &&
     !row.item.isUnplanned &&
-    !row.item.isCancelled &&
     !isFilled(row.item) &&
     !isBusy &&
     editor.canUpdateItem(row.form, row.item) &&
     !editor.lockOf(row.form.formId, row.item.id);
 
   const startEdit = (form: WeeklyReportForm, item: WorkReportItem) => {
-    if (!editor.canUpdateItem(form, item) || item.isCancelled) return;
+    if (!editor.canUpdateItem(form, item)) return;
     editor.startEdit(form, item, {
       ...toCommonFormValues(item, form),
       plannedMinutes: item.plannedMinutes?.toString() ?? undefined,
@@ -261,34 +241,6 @@ export const ReportGridTable = ({
     pendingFocusRef.current = field;
     startEdit(form, item);
   };
-
-  /** Hủy (có lý do) / bỏ hủy dòng từ kế hoạch. */
-  const toggleCancel = async (item: WorkReportItem, reason?: string) => {
-    try {
-      await cancelMutation.mutateAsync({
-        id: item.id,
-        rowVersion: item.rowVersion,
-        reason,
-      });
-      notify.success(
-        reason === undefined
-          ? `Đã bỏ hủy ${item.code}.`
-          : `Đã hủy ${item.code}: không tính giờ công dòng này.`,
-      );
-      setCancelling(undefined);
-    } catch (error) {
-      notify.apiError(error);
-    }
-  };
-
-  const confirmRestore = (item: WorkReportItem) =>
-    modal.confirm({
-      title: `Bỏ hủy công việc ${item.code}?`,
-      content: "Dòng được tính lại giờ công khi nhập giờ thực tế.",
-      okText: "Bỏ hủy",
-      cancelText: "Đóng",
-      onOk: () => toggleCancel(item),
-    });
 
   /** Ô để so khi xung đột: phần chung + giờ công, kết quả, GPLV, 5S, diễn giải. */
   const conflictFields = (
@@ -537,22 +489,6 @@ export const ReportGridTable = ({
     isEditingRow,
     itemOf,
     renderTt: (row: Row) => {
-      // Dòng đã hủy: số TT + chữ H, rê chuột vào H xem người hủy / lý do
-      if (row.kind === "item" && row.item.isCancelled)
-        return (
-          <span className="inline-flex items-center gap-1">
-            {row.item.tt}
-            <Tooltip title={cancelTooltip(row.item)}>
-              <span
-                tabIndex={0}
-                aria-label={`Đã hủy ${row.item.code}: ${row.item.cancelReason ?? ""}`}
-                className="cursor-help font-semibold text-error no-underline"
-              >
-                H
-              </span>
-            </Tooltip>
-          </span>
-        );
       if (row.kind === "item") return row.item.tt;
       return <PlusOutlined className="text-primary" aria-label="Dòng mới" />;
     },
@@ -575,7 +511,7 @@ export const ReportGridTable = ({
       const editText =
         row.kind === "item" && item ? lastEditText(item) : undefined;
       return (
-        // Phát sinh: nền dòng; đã hủy: chữ H ở cột TT (không ghi nhãn ở ô mã)
+        // Phát sinh: nền dòng (không ghi nhãn ở ô mã)
         <span className="inline-flex items-center">
           <Tooltip
             title={
@@ -611,19 +547,41 @@ export const ReportGridTable = ({
     editingWorkers: editingItem?.workers,
     editingWholeGroups: editingItem?.wholeGroups,
     isLeadingLocked: isPlanRow,
+    // Dòng từ kế hoạch (không "Cả tổ"): (9) đổi người được, đúng số người kế hoạch
+    workersEditOf: (row: Row) =>
+      row.kind === "item" && !row.item.isUnplanned && !row.item.isWholeUnit
+        ? { required: row.item.requiredWorkerCount }
+        : undefined,
     renderFillable: (
       row: Row,
       field: keyof RowFormValues,
       display: ReactNode,
-    ) =>
-      canQuickFill(row) && row.kind === "item" && !row.item.note ? (
+    ) => {
+      if (!canQuickFill(row) || row.kind !== "item") return display;
+      if (field === "workers")
+        // (9) theo kế hoạch: bấm để đổi người (người vắng chữ đỏ); "Cả tổ" theo kế hoạch, không đổi
+        return row.item.isWholeUnit ? (
+          display
+        ) : (
+          <FillCell
+            label="người thực hiện"
+            onFill={() => quickFill(row.form, row.item, field)}
+          >
+            {row.item.workers.length > 0 ||
+            row.item.requiredWorkerCount ? (
+              display
+            ) : undefined}
+          </FillCell>
+        );
+      return field === "note" && !row.item.note ? (
         <FillCell
           label="ghi chú"
           onFill={() => quickFill(row.form, row.item, field)}
         />
       ) : (
         display
-      ),
+      );
+    },
     onSave: handleSave,
   };
 
@@ -712,11 +670,9 @@ export const ReportGridTable = ({
               (item) =>
                 item.actualMinutes === null ||
                 item.actualMinutes === undefined ? (
-                  item.isCancelled ? null : (
-                    <Tooltip title="Chưa nhập giờ thực tế: chưa tính giờ công">
-                      <span className="text-text-secondary">{EMPTY_TEXT}</span>
-                    </Tooltip>
-                  )
+                  <Tooltip title="Chưa nhập giờ thực tế: chưa tính giờ công">
+                    <span className="text-text-secondary">{EMPTY_TEXT}</span>
+                  </Tooltip>
                 ) : (
                   formatNumber(item.actualMinutes, 2)
                 ),
@@ -872,17 +828,13 @@ export const ReportGridTable = ({
                 );
               const item = reportItemOf(row);
               if (!item || row.kind === "section") return null;
-              // Dòng từ kế hoạch: không xóa, có Hủy / Bỏ hủy; dòng đã hủy không sửa
+              // Dòng từ kế hoạch: không xóa (việc không làm: để trống (12), ghi lý do ở (17))
               const canChange = editor.canUpdateItem(row.form, item);
               return (
                 <ItemActions
                   code={item.code}
                   // Dòng từ kế hoạch chưa nhập: bấm thẳng vào ô để nhập, chưa hiện nút sửa
-                  canUpdate={
-                    canChange &&
-                    !item.isCancelled &&
-                    (item.isUnplanned || isFilled(item))
-                  }
+                  canUpdate={canChange && (item.isUnplanned || isFilled(item))}
                   canDelete={
                     item.isUnplanned && editor.canDeleteItem(row.form, item)
                   }
@@ -890,34 +842,6 @@ export const ReportGridTable = ({
                   lockedBy={editor.lockOf(row.form.formId, item.id)?.fullName}
                   onEdit={() => startEdit(row.form, item)}
                   onDelete={() => confirmDelete(item)}
-                  extra={
-                    canChange && !item.isUnplanned ? (
-                      item.isCancelled ? (
-                        <Tooltip title="Bỏ hủy">
-                          <Button
-                            type="text"
-                            size="small"
-                            aria-label={`Bỏ hủy dòng ${item.code}`}
-                            icon={<UndoOutlined className="text-primary" />}
-                            disabled={isBusy || cancelMutation.isPending}
-                            onClick={() => confirmRestore(item)}
-                          />
-                        </Tooltip>
-                      ) : (
-                        <Tooltip title="Hủy (việc không thực hiện)">
-                          <Button
-                            type="text"
-                            size="small"
-                            danger
-                            aria-label={`Hủy dòng ${item.code}`}
-                            icon={<StopOutlined />}
-                            disabled={isBusy || cancelMutation.isPending}
-                            onClick={() => setCancelling(item)}
-                          />
-                        </Tooltip>
-                      )
-                    ) : undefined
-                  }
                 />
               );
             },
@@ -969,11 +893,9 @@ export const ReportGridTable = ({
             rowClassName={(row) =>
               isEditingRow(row)
                 ? EDITING_ROW_CLASS
-                : row.kind === "item" && row.item.isCancelled
-                  ? CANCELLED_ROW_CLASS
-                  : row.kind === "item" && row.item.isUnplanned
-                    ? UNPLANNED_ROW_CLASS
-                    : ""
+                : row.kind === "item" && row.item.isUnplanned
+                  ? UNPLANNED_ROW_CLASS
+                  : ""
             }
             locale={{
               emptyText: "Chưa có đầu mục công việc áp dụng cho xưởng.",
@@ -982,14 +904,6 @@ export const ReportGridTable = ({
         </div>
       </ConfigProvider>
       {conflictModal}
-      <CancelReportItemModal
-        item={cancelling}
-        saving={cancelMutation.isPending}
-        onSubmit={(reason) => {
-          if (cancelling) void toggleCancel(cancelling, reason);
-        }}
-        onClose={() => setCancelling(undefined)}
-      />
     </Form>
   );
 };

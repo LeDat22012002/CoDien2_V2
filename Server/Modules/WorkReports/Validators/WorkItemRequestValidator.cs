@@ -65,10 +65,25 @@ public static class WorkItemRequestValidator
         errors.ThrowIfInvalid();
     }
 
-    /// <summary>Dòng báo cáo lấy từ kế hoạch: chỉ kiểm tra các cột được nhập (12)(14)–(18).</summary>
-    public static void ValidateReportResult(ReportItemRequest request)
+    /// <summary>
+    /// Dòng báo cáo lấy từ kế hoạch: chỉ kiểm tra các cột được nhập (9)(12)(14)–(18).
+    /// <paramref name="requiredWorkerCount"/>: số người kế hoạch (null = không giới hạn, "Cả tổ" thì không kiểm (9)).
+    /// </summary>
+    public static void ValidateReportResult(ReportItemRequest request, int? requiredWorkerCount, bool checkWorkers)
     {
         var errors = new Dictionary<string, string[]>();
+        if (checkWorkers)
+        {
+            CheckWorkers(errors, request.Workers);
+            if (!errors.ContainsKey("workers") && requiredWorkerCount is { } required && request.Workers.Count != required)
+            {
+                errors["workers"] =
+                [
+                    $"Kế hoạch {required} người: chọn đúng {required} người thực hiện (đang chọn {request.Workers.Count}).",
+                ];
+            }
+        }
+
         CollectReportResult(errors, request);
         if (request.Note?.Length > NoteMaxLength)
         {
@@ -76,27 +91,6 @@ public static class WorkItemRequestValidator
         }
 
         errors.ThrowIfInvalid();
-    }
-
-    public const int CancelReasonMaxLength = 500;
-
-    public static void ValidateCancel(CancelReportItemRequest request)
-    {
-        if (string.IsNullOrWhiteSpace(request.Reason))
-        {
-            throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
-            {
-                ["reason"] = ["Vui lòng nhập lý do hủy."],
-            });
-        }
-
-        if (request.Reason.Length > CancelReasonMaxLength)
-        {
-            throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
-            {
-                ["reason"] = [$"Lý do hủy tối đa {CancelReasonMaxLength} ký tự."],
-            });
-        }
     }
 
     private static void CollectReportResult(Dictionary<string, string[]> errors, ReportItemRequest request)
@@ -164,21 +158,10 @@ public static class WorkItemRequestValidator
         {
             errors["startDate"] = [$"Ngày bắt đầu phải trong tuần {weekRange}."];
         }
-        else if (request.EndDate is { } endDate)
+        else if (request.EndDate is { } endDate && endDate != startDate)
         {
-            if (endDate < startDate)
-            {
-                errors["endDate"] = ["Ngày kết thúc không được trước ngày bắt đầu."];
-            }
-            else if (endDate > week.EndDate)
-            {
-                errors["endDate"] = [$"Ngày kết thúc phải trong tuần {weekRange}."];
-            }
-            else if (laborType == LaborTypes.Hc && IsInvalidHcRange(startDate, endDate))
-            {
-                errors["endDate"] =
-                    ["Tổ hành chính: ngày kết thúc không được là Chủ nhật (làm Chủ nhật thì chọn riêng 1 ngày Chủ nhật)."];
-            }
+            // 01/12/2026: mỗi dòng chỉ 1 ngày (dòng cũ nhiều ngày giữ nguyên tới khi sửa)
+            errors["endDate"] = ["Thời gian thực hiện chỉ chọn 1 ngày (việc nhiều ngày thì mỗi ngày 1 dòng)."];
         }
 
         if (request.EquipmentCode?.Length > EquipmentCodeMaxLength)
@@ -191,19 +174,7 @@ public static class WorkItemRequestValidator
             errors["equipmentName"] = [$"Tên thiết bị tối đa {EquipmentNameMaxLength} ký tự."];
         }
 
-        var workers = request.Workers ?? [];
-        if (workers.Count > MaxWorkers)
-        {
-            errors["workers"] = [$"Tối đa {MaxWorkers} người thực hiện."];
-        }
-        else if (workers.Any(x => x.EmployeeId is null && string.IsNullOrWhiteSpace(x.DisplayName)))
-        {
-            errors["workers"] = ["Tên người thực hiện không được để trống."];
-        }
-        else if (workers.Any(x => x.DisplayName?.Length > WorkerNameMaxLength))
-        {
-            errors["workers"] = [$"Tên người thực hiện tối đa {WorkerNameMaxLength} ký tự."];
-        }
+        CheckWorkers(errors, request.Workers);
 
         if (request.Note?.Length > NoteMaxLength)
         {
@@ -222,6 +193,23 @@ public static class WorkItemRequestValidator
         }
 
         return errors;
+    }
+
+    private static void CheckWorkers(Dictionary<string, string[]> errors, List<WorkItemWorkerRequest>? list)
+    {
+        var workers = list ?? [];
+        if (workers.Count > MaxWorkers)
+        {
+            errors["workers"] = [$"Tối đa {MaxWorkers} người thực hiện."];
+        }
+        else if (workers.Any(x => x.EmployeeId is null && string.IsNullOrWhiteSpace(x.DisplayName)))
+        {
+            errors["workers"] = ["Tên người thực hiện không được để trống."];
+        }
+        else if (workers.Any(x => x.DisplayName?.Length > WorkerNameMaxLength))
+        {
+            errors["workers"] = [$"Tên người thực hiện tối đa {WorkerNameMaxLength} ký tự."];
+        }
     }
 
     private static void CheckMinutes(

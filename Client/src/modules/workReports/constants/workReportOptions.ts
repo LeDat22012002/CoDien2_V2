@@ -23,7 +23,8 @@ export const FORM_STATUS_META: Record<
 > = {
   OPEN: { status: "running", label: "Đang nhập" },
   LOCKED: { status: "stopped", label: "Đã khóa" },
-  NOT_STARTED: { status: "warning", label: "Chưa tới tuần" },
+  // Báo cáo mở lúc kế hoạch cùng tuần đến hạn
+  NOT_STARTED: { status: "warning", label: "Chưa mở" },
 };
 
 export const LABOR_TYPE_OPTIONS: { value: LaborType; label: string }[] = [

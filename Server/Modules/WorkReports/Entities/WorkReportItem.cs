@@ -2,8 +2,8 @@ namespace Server.Modules.WorkReports.Entities;
 
 /// <summary>
 /// Dòng báo cáo tuần. Dòng kế hoạch tự đồng bộ sang báo cáo khi báo cáo mở (<c>WorkReportPlanSync</c>): cột (1)–(11) theo
-/// kế hoạch, chỉ nhập (12)–(18), không xóa, việc không làm thì hủy (kèm lý do). Việc phát sinh (PlanItemId null)
-/// thêm/sửa/xóa tự do.
+/// kế hoạch, chỉ nhập (9) người thực hiện (đúng số người kế hoạch) và (12)–(18), không xóa; việc không làm thì ghi lý do
+/// ở (17) Diễn giải, để trống (12) (bỏ chức năng Hủy 01/12/2026). Việc phát sinh (PlanItemId null) thêm/sửa/xóa tự do.
 /// </summary>
 public class WorkReportItem : WorkItemBase<WorkReportItemWorker>
 {
@@ -16,17 +16,12 @@ public class WorkReportItem : WorkItemBase<WorkReportItemWorker>
     /// <summary>(12) Giờ công thực tế (phút); null = chưa nhập, chưa tính giờ công.</summary>
     public decimal? ActualMinutes { get; set; }
 
-    /// <summary>Việc kế hoạch không thực hiện (đã hủy): không tính vào giờ công báo cáo.</summary>
-    public bool IsCancelled { get; set; }
-
-    /// <summary>Lý do hủy (bắt buộc khi hủy).</summary>
-    public string? CancelReason { get; set; }
-
-    /// <summary>Thời điểm hủy (giờ địa phương).</summary>
-    public DateTime? CancelledAt { get; set; }
-
-    /// <summary>Mã NV người hủy.</summary>
-    public string? CancelledBy { get; set; }
+    /// <summary>
+    /// Dấu (8)(9) của dòng kế hoạch đã chép sang lần đồng bộ gần nhất (01/12/2026): "Cả tổ", số người nhập tay, danh sách
+    /// người. Kế hoạch đổi người / số người (dấu khác) → người thực hiện báo cáo lấy lại theo kế hoạch; không đổi → giữ
+    /// người kỹ sư đã chọn lại ở báo cáo. Null = dòng cũ (chưa có dấu) → lần đồng bộ sau chép theo kế hoạch.
+    /// </summary>
+    public string? PlanWorkersKey { get; set; }
 
     /// <summary>(14) Kết quả thực hiện 0–100.</summary>
     public decimal? ResultPercent { get; set; }

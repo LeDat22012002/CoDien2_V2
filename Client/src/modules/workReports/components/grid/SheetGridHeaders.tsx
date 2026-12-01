@@ -43,7 +43,7 @@ export const SheetUnitHeader = ({
         <Typography.Text type="secondary">· {collapsedLabel}</Typography.Text>
       )}
     </CollapseToggle>
-    {/* Đang nhập (mở) là bình thường: chỉ hiện Đã khóa / Chưa tới tuần */}
+    {/* Đang nhập (mở) là bình thường: chỉ hiện Đã khóa / Chưa mở */}
     {form.status !== "OPEN" && <FormStatusTag status={form.status} />}
     <FormUnlockButton form={form} phase={phase} />
     {extra}

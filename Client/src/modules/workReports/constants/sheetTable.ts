@@ -35,10 +35,6 @@ export const GROUP_ROW_BG =
 export const UNPLANNED_ROW_CLASS =
   "[&>td]:bg-[color-mix(in_srgb,var(--app-color-warning)_8%,var(--app-color-bg-container))]";
 
-/** Dòng đã hủy (báo cáo): nền đỏ nhạt đặc, chữ nhạt gạch ngang (kèm nhãn "Đã hủy"; rê chuột dòng: người hủy, lý do). */
-export const CANCELLED_ROW_CLASS =
-  "[&>td]:bg-[color-mix(in_srgb,var(--app-color-error)_9%,var(--app-color-bg-container))] [&>td]:text-text-secondary [&>td]:line-through";
-
 /** Dòng đang sửa: tô từng ô (ô ghim trái có nền riêng nên tô cả dòng không thấy). */
 export const EDITING_ROW_CLASS =
   "[&>td]:bg-[color-mix(in_srgb,var(--app-color-primary)_6%,var(--app-color-bg-container))]";

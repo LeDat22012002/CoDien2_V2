@@ -7,9 +7,12 @@ using Server.Modules.WorkReports.Services.Interfaces;
 namespace Server.Modules.WorkReports.Services;
 
 /// <summary>
-/// Đồng bộ kế hoạch → báo cáo của cùng form (tổ/kíp × tuần), chỉ khi báo cáo đang mở (từ 00:00 T2 tới hạn / mở khóa):
+/// Đồng bộ kế hoạch → báo cáo của cùng form (tổ/kíp × tuần), chỉ khi báo cáo đang mở (từ hạn kế hoạch tới hạn báo cáo /
+/// mở khóa):
 /// - Mỗi dòng kế hoạch có đúng 1 dòng báo cáo (PlanItemId): tạo nếu chưa có (cấp mã báo cáo), cập nhật cột (3)–(11)
-///   theo kế hoạch. Phần nhập ở báo cáo (12)–(18), trạng thái hủy giữ nguyên. Ghi chú chỉ chép lúc tạo.
+///   theo kế hoạch. Phần nhập ở báo cáo (12)–(18) giữ nguyên. Ghi chú chỉ chép lúc tạo.
+/// - (8)(9): "Cả tổ" luôn theo kế hoạch (trừ người vắng). Còn lại kỹ sư chọn lại người ở báo cáo (đúng số người kế hoạch);
+///   kế hoạch đổi người / số người (PlanWorkersKey khác) thì báo cáo lấy lại theo kế hoạch.
 /// - (15) GPLV, (16) 5S của kế hoạch là giá trị mặc định của báo cáo: chép lúc tạo; kế hoạch đổi thì báo cáo đổi theo
 ///   khi ô báo cáo chưa bị sửa (còn bằng giá trị đã chép lần trước: PlanWorkPermit / PlanFiveS).
 /// - Dòng kế hoạch đã xóa: dòng báo cáo chưa có số liệu thì xóa theo; đã có số liệu (dữ liệu cũ) thì thành việc phát sinh.
@@ -35,20 +38,21 @@ public class WorkReportPlanSync(
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     /// <summary>
-    /// Dòng báo cáo đã có số liệu nhập ở báo cáo (hoặc đã hủy). GPLV / 5S chép từ kế hoạch mà chưa sửa ở báo cáo
-    /// không tính.
+    /// Dòng báo cáo đã có số liệu nhập ở báo cáo. GPLV / 5S chép từ kế hoạch mà chưa sửa ở báo cáo không tính.
     /// </summary>
-    public static bool HasReportData(WorkReportItem item) => item.IsCancelled || HasEnteredResult(item);
+    public static bool HasReportData(WorkReportItem item) => HasEnteredResult(item);
 
     /// <summary>
-    /// Đã nhập phần thực hiện (12)(14)–(17) ở báo cáo. GPLV / 5S còn bằng giá trị chép từ kế hoạch thì chưa tính là nhập.
+    /// Đã nhập phần thực hiện (9) (chọn lại người), (12)(14)–(17) ở báo cáo. GPLV / 5S còn bằng giá trị chép từ kế hoạch
+    /// thì chưa tính là nhập.
     /// </summary>
     public static bool HasEnteredResult(WorkReportItem item) =>
         item.ActualMinutes is not null
         || item.ResultPercent is not null
         || !string.Equals(item.WorkPermit, item.PlanWorkPermit, StringComparison.Ordinal)
         || !string.Equals(item.FiveS, item.PlanFiveS, StringComparison.Ordinal)
-        || item.Explanation is not null;
+        || item.Explanation is not null
+        || HasEditedWorkers(item);
 
     /// <summary>Đồng bộ các form có báo cáo đang mở; có thay đổi thì báo các trang đang xem báo cáo tải lại.</summary>
     public async Task SyncAsync(IEnumerable<WeeklyFormContext> contexts, CancellationToken cancellationToken)
@@ -352,39 +356,71 @@ public class WorkReportPlanSync(
             changed = true;
         }
 
-        var workers = plan.Workers
+        var planWorkers = plan.Workers
             .OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
             .Select(x => (x.EmployeeId, x.DisplayName))
             .ToList();
+        var planKey = WorkersKey(plan.IsWholeUnit, planWorkers, plan.ManualWorkerCount);
 
-        // "Cả tổ": báo cáo trừ người vắng mọi ngày làm của dòng (còn ít nhất 1 người)
         if (plan.IsWholeUnit)
         {
-            var present = workers
+            // "Cả tổ": luôn theo kế hoạch, báo cáo trừ người vắng mọi ngày làm của dòng (còn ít nhất 1 người)
+            var present = planWorkers
                 .Where(x => x.EmployeeId is not { } id || !absentWorkers.Contains((plan.Id, id)))
                 .ToList();
-            if (present.Count > 0)
-            {
-                workers = present;
-            }
+            SetReportWorkers(present.Count > 0 ? present : planWorkers, plan.ManualWorkerCount);
         }
-        var currentWorkers = report.Workers
+        else if (report.PlanWorkersKey != planKey)
+        {
+            // Lần đầu / kế hoạch đổi người hoặc số người → lấy lại theo kế hoạch (bỏ người kỹ sư đã chọn ở báo cáo).
+            // (8) của báo cáo = số người phải chọn: số tên kế hoạch hoặc số nhập tay.
+            SetReportWorkers(planWorkers, planWorkers.Count > 0 ? planWorkers.Count : plan.ManualWorkerCount);
+        }
+
+        // Kế hoạch không đổi người: giữ người kỹ sư đã chọn lại ở báo cáo
+        Set(report.PlanWorkersKey, planKey, v => report.PlanWorkersKey = v);
+        return changed;
+
+        void SetReportWorkers(List<(int? EmployeeId, string DisplayName)> workers, int? manualCount)
+        {
+            var currentWorkers = report.Workers
+                .OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
+                .Select(x => (x.EmployeeId, x.DisplayName))
+                .ToList();
+            if (!currentWorkers.SequenceEqual(workers))
+            {
+                WorkItemSupport.SetWorkers(report, workers, () => new WorkReportItemWorker());
+                changed = true;
+            }
+
+            Set(report.ManualWorkerCount, manualCount, v => report.ManualWorkerCount = v);
+        }
+    }
+
+    /// <summary>
+    /// Dấu (8)(9) để biết kế hoạch đổi người / số người, hoặc người ở báo cáo khác bản chép từ kế hoạch:
+    /// SHA-256 của "Cả tổ" + danh sách (Id nhân viên / tên tự do) + số người nhập tay (chỉ khi chưa có tên).
+    /// </summary>
+    public static string WorkersKey(
+        bool isWholeUnit, IReadOnlyList<(int? EmployeeId, string DisplayName)> workers, int? manualCount)
+    {
+        var text = $"{(isWholeUnit ? 1 : 0)}|{(workers.Count == 0 ? manualCount : null)}|"
+                   + string.Join(";", workers.Select(x => x.EmployeeId is { } id ? $"e{id}" : $"n:{x.DisplayName}"));
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+    }
+
+    /// <summary>Dòng từ kế hoạch (không "Cả tổ") mà kỹ sư đã chọn lại người thực hiện ở báo cáo.</summary>
+    public static bool HasEditedWorkers(WorkReportItem item)
+    {
+        if (item.PlanItemId is null || item.IsWholeUnit || item.PlanWorkersKey is null)
+        {
+            return false;
+        }
+
+        var workers = item.Workers
             .OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
             .Select(x => (x.EmployeeId, x.DisplayName))
             .ToList();
-        if (!currentWorkers.SequenceEqual(workers))
-        {
-            WorkItemSupport.SetWorkers(report, workers, () => new WorkReportItemWorker());
-            changed = true;
-        }
-
-        // (8) Số người nhập tay (kế hoạch chưa ghi tên)
-        if (report.ManualWorkerCount != plan.ManualWorkerCount)
-        {
-            report.ManualWorkerCount = plan.ManualWorkerCount;
-            changed = true;
-        }
-
-        return changed;
+        return WorkersKey(false, workers, item.ManualWorkerCount) != item.PlanWorkersKey;
     }
 }

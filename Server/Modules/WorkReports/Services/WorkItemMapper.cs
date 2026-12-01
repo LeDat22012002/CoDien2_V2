@@ -41,26 +41,26 @@ public static class WorkItemMapper
         dto.PlannedMinutes = item.PlannedMinutes;
         dto.ActualMinutes = item.ActualMinutes;
         dto.EffectiveActualMinutes = effectiveActual;
-        // (13) Chênh lệch = kế hoạch − thực tế (âm = làm vượt giờ kế hoạch); chưa nhập thực tế / đã hủy thì trống
-        dto.DiffMinutes = IsCounted(item) && item.ActualMinutes is { } actual ? (item.PlannedMinutes ?? 0) - actual : null;
+        // (13) Chênh lệch = kế hoạch − thực tế (âm = làm vượt giờ kế hoạch); chưa nhập thực tế thì trống
+        dto.DiffMinutes = item.ActualMinutes is { } actual ? (item.PlannedMinutes ?? 0) - actual : null;
+        dto.RequiredWorkerCount = RequiredWorkerCount(item);
         dto.ResultPercent = item.ResultPercent;
         dto.WorkPermit = item.WorkPermit;
         dto.FiveS = item.FiveS;
         dto.Explanation = item.Explanation;
         dto.IsResultEntered = WorkReportPlanSync.HasEnteredResult(item);
-        dto.IsCancelled = item.IsCancelled;
-        dto.CancelReason = item.CancelReason;
-        dto.CancelledAt = item.CancelledAt;
-        dto.CancelledBy = item.CancelledBy;
         return dto;
     }
 
-    /// <summary>Dòng được tính vào giờ công báo cáo (chưa hủy).</summary>
-    public static bool IsCounted(WorkReportItem item) => !item.IsCancelled;
+    /// <summary>(12) thực tế đã nhập; chưa nhập = 0 (chưa tính giờ công).</summary>
+    public static decimal EffectiveActualMinutes(WorkReportItem item) => item.ActualMinutes ?? 0;
 
-    /// <summary>(12) thực tế đã nhập; chưa nhập hoặc đã hủy = 0 (chưa tính giờ công).</summary>
-    public static decimal EffectiveActualMinutes(WorkReportItem item) =>
-        IsCounted(item) ? item.ActualMinutes ?? 0 : 0;
+    /// <summary>
+    /// Dòng báo cáo từ kế hoạch (không "Cả tổ"): số người phải chọn = số người kế hoạch (đồng bộ chép vào
+    /// ManualWorkerCount). Null = không giới hạn.
+    /// </summary>
+    public static int? RequiredWorkerCount(WorkReportItem item) =>
+        item.PlanItemId is not null && !item.IsWholeUnit && item.ManualWorkerCount is > 0 ? item.ManualWorkerCount : null;
 
     public static WorkMaterialDto ToDto(WorkPlanMaterial material, WeeklyForm form, WorkPlanItem? item) => new()
     {

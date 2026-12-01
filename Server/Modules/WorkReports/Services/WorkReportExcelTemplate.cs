@@ -33,8 +33,9 @@ public static class WorkReportTemplateLayout
     /// <remarks>
     /// 2 (29/11/2026): bỏ dòng gợi ý KH, báo cáo thêm cột (19) Lý do hủy.
     /// 3 (30/11/2026): kế hoạch thêm (12) GPLV, (13) 5S, Ghi chú thành (14); ô ngày dạng chữ (Excel không tự đổi ngày/tháng).
+    /// 4 (01/12/2026): bỏ chức năng hủy — báo cáo bỏ cột (19) Lý do hủy; (9) của dòng lấy từ kế hoạch nhập được (đổi người).
     /// </remarks>
-    public const int Version = 3;
+    public const int Version = 4;
 
     public const string FileType = "WORK_REPORT_IMPORT";
     public const string GuideSheetName = "HD NHẬP LIỆU";
@@ -56,16 +57,16 @@ public static class WorkReportTemplateLayout
     /// <summary>Loại dòng ở cột ẩn: dòng đã có trên web; trống = dòng mới.</summary>
     public const string KindWeb = "WEB";
 
-    /// <summary>Báo cáo: cột (19) Lý do hủy (chỉ dòng lấy từ kế hoạch); kế hoạch không có.</summary>
-    public const int ReportCancelReasonColumn = 19;
+    /// <summary>Báo cáo: cột cuối (18) Ghi chú.</summary>
+    public const int ReportNoteColumn = 18;
 
     /// <summary>Kế hoạch: (12) GPLV, (13) 5S, (14) Ghi chú (từ phiên bản 3).</summary>
     public const int PlanWorkPermitColumn = 12;
     public const int PlanFiveSColumn = 13;
     public const int PlanNoteColumn = 14;
 
-    /// <summary>Số cột nhập của sheet tổ/kíp (không gồm cột ẩn): kế hoạch 14, báo cáo 19.</summary>
-    public static int UnitColumnCount(bool isPlan) => isPlan ? PlanNoteColumn : ReportCancelReasonColumn;
+    /// <summary>Số cột nhập của sheet tổ/kíp (không gồm cột ẩn): kế hoạch 14, báo cáo 18.</summary>
+    public static int UnitColumnCount(bool isPlan) => isPlan ? PlanNoteColumn : ReportNoteColumn;
 
     /// <summary>
     /// Định dạng chữ cho ô ngày: gõ "1/12/2026" được giữ nguyên chữ. Ô định dạng ngày / General thì Excel trên máy cài kiểu
@@ -90,7 +91,6 @@ public static class WorkReportTemplateLayout
 public static partial class WorkReportExcelBuilder
 {
     private static readonly XLColor ComputedFill = XLColor.FromHtml("#F2F2F2");
-    private static readonly XLColor CancelledFill = XLColor.FromHtml("#FCE4E4");
     private const int BlankItemRows = 3;
     private const int BlankMaterialRows = 5;
 
@@ -155,9 +155,9 @@ public static partial class WorkReportExcelBuilder
 
     // ===== Sheet tổ/kíp (mẫu nhập) =====
 
-    /// <summary>Cột sheet tổ/kíp của file mẫu: như file xuất; báo cáo thêm (19) Lý do hủy.</summary>
+    /// <summary>Cột sheet tổ/kíp của file mẫu: như file xuất.</summary>
     private static Column[] TemplateColumns(bool isPlan) =>
-        isPlan ? PlanColumns : [.. ReportColumns, new("Lý do hủy\n(việc KH không làm)", null, 30)];
+        isPlan ? PlanColumns : ReportColumns;
 
     private sealed record ListRanges(IXLRange? Categories, IXLRange? Purposes);
 
@@ -249,7 +249,8 @@ public static partial class WorkReportExcelBuilder
 
     /// <summary>
     /// Dòng đã có: giá trị như web; ô tự tính (xám) dùng công thức; giờ TT ghi đúng giá trị đã nhập (trống = chưa nhập).
-    /// Báo cáo: dòng lấy từ kế hoạch tô xám (3)–(11) (theo kế hoạch, bỏ qua khi nhập); dòng đã hủy nền đỏ nhạt.
+    /// Báo cáo: dòng lấy từ kế hoạch tô xám (3)–(7), (10), (11) (theo kế hoạch, bỏ qua khi nhập); (9) đổi được người
+    /// (đúng số người kế hoạch, "Cả tổ" thì xám).
     /// </summary>
     private static void WriteTemplateItemRow(
         IXLWorksheet sheet, int row, bool isPlan, WeeklyFormDto form, WorkItemDtoBase item, int memberCount)
@@ -264,9 +265,9 @@ public static partial class WorkReportExcelBuilder
         // Ô chữ (không phải ô ngày) để người dùng sửa ngày không bị Excel đảo ngày/tháng
         sheet.Cell(row, 7).Value = WorkReportImportParser.FormatDateRange(item.StartDate, item.EndDate);
         sheet.Cell(row, 9).Value = WorkersText(item);
-        if (isPlan && item.ManualWorkerCount is { } manualCount)
+        if (item.ManualWorkerCount is { } manualCount)
         {
-            // (8) Số người nhập tay (chưa ghi tên ở (9)): ghi số thay cho công thức đếm tên
+            // (8) Số người nhập tay (chưa ghi tên ở (9)); báo cáo: số người kế hoạch phải chọn. Ghi số thay cho công thức
             var countCell = sheet.Cell(row, 8);
             countCell.Clear(XLClearOptions.Contents);
             countCell.Value = manualCount;
@@ -288,20 +289,18 @@ public static partial class WorkReportExcelBuilder
                 SetNumber(sheet.Cell(row, 11), report.PlannedMinutes);
                 if (!report.IsUnplanned)
                 {
-                    // Dòng lấy từ kế hoạch: (3)–(11) theo kế hoạch, chỉ nhập (12)–(19)
-                    foreach (var column in new[] { 3, 4, 5, 6, 7, 9, 10, 11 })
+                    // Dòng lấy từ kế hoạch: (3)–(11) theo kế hoạch, trừ (9) đổi người được ("Cả tổ" theo kế hoạch)
+                    foreach (var column in report.IsWholeUnit
+                                 ? new[] { 3, 4, 5, 6, 7, 9, 10, 11 }
+                                 : new[] { 3, 4, 5, 6, 7, 10, 11 })
                     {
                         sheet.Cell(row, column).Style.Fill.BackgroundColor = ComputedFill;
                     }
 
-                    sheet.Cell(row, WorkReportTemplateLayout.ReportCancelReasonColumn).Style.Fill.BackgroundColor =
-                        XLColor.NoColor;
-                    if (report.IsCancelled)
+                    // Người vắng ngày làm (tab Nhân sự tổ): chữ đỏ, phải đổi người
+                    if (report.Workers.Any(x => x.AbsentDates.Count > 0))
                     {
-                        sheet.Cell(row, WorkReportTemplateLayout.ReportCancelReasonColumn).Value =
-                            report.CancelReason ?? string.Empty;
-                        sheet.Range(row, 1, row, WorkReportTemplateLayout.ReportCancelReasonColumn)
-                            .Style.Fill.BackgroundColor = CancelledFill;
+                        sheet.Cell(row, 9).Style.Font.FontColor = XLColor.Red;
                     }
                 }
 
@@ -337,11 +336,11 @@ public static partial class WorkReportExcelBuilder
         sheet.Cell(row, 6).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
         sheet.Cell(row, 7).Style.NumberFormat.Format = WorkReportTemplateLayout.TextFormat;
 
-        // Ô tự tính: TT, Tổ thực hiện, Số người, Chênh lệch; Lý do hủy chỉ dòng từ kế hoạch (mặc định xám).
+        // Ô tự tính: TT, Tổ thực hiện, Số người, Chênh lệch.
         // Kế hoạch: (8) Số người gõ được khi (9) trống (chưa biết ai làm) nên không tô xám
         foreach (var column in isPlan
                      ? new[] { 1, 2 }
-                     : new[] { 1, 2, 8, 13, WorkReportTemplateLayout.ReportCancelReasonColumn })
+                     : new[] { 1, 2, 8, 13 })
         {
             sheet.Cell(row, column).Style.Fill.BackgroundColor = ComputedFill;
         }
@@ -360,9 +359,9 @@ public static partial class WorkReportExcelBuilder
         if (!isPlan)
         {
             sheet.Cell(row, 12).Style.NumberFormat.Format = NumberFormat;
-            // (13) Chênh lệch = kế hoạch − thực tế; thực tế trống (chưa nhập) hoặc đã hủy → trống
+            // (13) Chênh lệch = kế hoạch − thực tế; thực tế trống (chưa nhập) → trống
             var diff = sheet.Cell(row, 13);
-            diff.FormulaA1 = $"IF(OR(L{row}=\"\",S{row}<>\"\"),\"\",N(K{row})-N(L{row}))";
+            diff.FormulaA1 = $"IF(L{row}=\"\",\"\",N(K{row})-N(L{row}))";
             diff.Style.NumberFormat.Format = "#,##0.##;[Red]-#,##0.##";
             sheet.Cell(row, 14).Style.NumberFormat.Format = "0%";
         }
@@ -566,8 +565,8 @@ public static partial class WorkReportExcelBuilder
                 var code = columns[column].Code.Replace("\"", "\"\"");
                 sheet.Cell(row, 5 + column).FormulaA1 = isPlan
                     ? $"SUMIFS({unitSheet}!$K:$K,{unitSheet}!$C:$C,\"{code}\")"
-                    // Báo cáo: thực tế đã nhập (trống = chưa tính); bỏ dòng đã hủy (có lý do hủy ở cột S)
-                    : $"SUMIFS({unitSheet}!$L:$L,{unitSheet}!$C:$C,\"{code}\",{unitSheet}!$S:$S,\"\")";
+                    // Báo cáo: thực tế đã nhập (trống = chưa tính)
+                    : $"SUMIFS({unitSheet}!$L:$L,{unitSheet}!$C:$C,\"{code}\")";
                 sheet.Cell(row, 5 + column).Style.NumberFormat.Format = NumberFormat;
             }
 
@@ -613,7 +612,7 @@ public static partial class WorkReportExcelBuilder
             "- Cột (4): số mã vật tư khác nhau ở sheet VẬT TƯ SỬ DỤNG của tổ/kíp.",
             isPlan
                 ? "- Giờ công: cộng cột (11) Theo kế hoạch theo đầu mục ở cột (3)."
-                : "- Giờ công: cộng cột (12) Theo thực tế theo đầu mục ở cột (3); ô thực tế trống (chưa nhập) và dòng đã hủy (có lý do ở cột 19) không tính.",
+                : "- Giờ công: cộng cột (12) Theo thực tế theo đầu mục ở cột (3); ô thực tế trống (chưa nhập) không tính.",
             "- Tổng nhân lực = tổng giờ công ÷ giờ công hiệu dụng/tuần của tổ/kíp.",
         ];
         foreach (var note in notes)
@@ -788,7 +787,7 @@ public static partial class WorkReportExcelBuilder
             ("2. Cách ghi từng cột", true),
             ("- (3) Công việc thực hiện: chọn trong danh sách (BT-LV1, BT-LV2, BT Phản ứng…).", false),
             ("- (4) Mã công việc: dòng đã có giữ nguyên mã. Dòng mới cần gắn vật tư thì tự ghi 1 mã tạm (vd M1, M2), không trùng trong file; hệ thống cấp mã chính thức khi nhập.", false),
-            ("- (7) Ngày thực hiện: 1 ngày (vd 18/11/2026) hoặc khoảng ngày (vd 16/11 – 18/11/2026), trong tuần đang nhập. Tổ hành chính: trong thứ 2 – thứ 7; làm Chủ nhật thì ghi riêng 1 ngày Chủ nhật.", false),
+            ("- (7) Ngày thực hiện: chỉ 1 ngày (vd 18/11/2026), trong tuần đang nhập. Việc làm nhiều ngày thì mỗi ngày 1 dòng.", false),
             ("- (9) Tên người thực hiện: cách nhau dấu phẩy, ghi đúng họ tên (xem sheet DS NHÂN SỰ: chuột phải tên sheet → Unhide); \"Cả tổ\" = cả tổ/kíp. Tên không khớp vẫn được nhập (đánh dấu để kiểm tra).", false),
             ("- (10) Tên KTV phụ trách: họ tên kỹ sư được phân công tổ/kíp (hoặc chính người nhập file), nhiều người cách nhau dấu phẩy; để trống = người nhập file.", false),
             // ("- (11) Giờ công theo kế hoạch: số phút, hoặc 8h (= số người × 8 × 60), hoặc công thức Excel (vd =(2*8*60)/5).", false),
@@ -808,11 +807,12 @@ public static partial class WorkReportExcelBuilder
         {
             lines.AddRange(
             [
-                ("- Dòng lấy từ kế hoạch (cột (3)–(11) nền xám): theo kế hoạch, sửa cũng bị bỏ qua; chỉ nhập (12)–(19). Không xóa được.", false),
+                ("- Dòng lấy từ kế hoạch (ô nền xám): theo kế hoạch, sửa cũng bị bỏ qua; nhập (9) và (12)–(18). Không xóa được.", false),
+                ("- (9) của dòng lấy từ kế hoạch: đổi người được nhưng phải đúng số người kế hoạch (cột (8)); kế hoạch chỉ ghi số người thì ghi đủ tên. Tên chữ đỏ = người vắng ngày làm (tab Nhân sự tổ), phải đổi người khác. \"Cả tổ\" theo kế hoạch (tự trừ người vắng).", false),
                 ("- Dòng thêm mới ở báo cáo là việc phát sinh: điền đủ các cột, bắt buộc (11) giờ công kế hoạch.", false),
                 ("- (12) Giờ công theo thực tế: như (11); để trống = chưa nhập (chưa tính giờ công).", false),
                 ("- (14) Kết quả: % (vd 100%). (15) GPLV: chọn Có GPLV / Không cần GPLV / Chưa có GPLV. (16) 5S, (17) Diễn giải: ghi tự do.", false),
-                ("- (19) Lý do hủy: việc trong kế hoạch không thực hiện thì ghi lý do → dòng được hủy (không tính giờ công). Xóa lý do trong file không bỏ hủy (bỏ hủy trên web). Dòng đã hủy (nền đỏ) không sửa được.", false),
+                ("- Việc trong kế hoạch không thực hiện: để trống (12) và ghi lý do ở (17) Diễn giải.", false),
             ]);
         }
 

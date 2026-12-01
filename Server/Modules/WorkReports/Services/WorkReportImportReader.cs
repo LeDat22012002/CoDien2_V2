@@ -178,7 +178,6 @@ public static class WorkReportImportReader
                 item.FiveS = Text(sheet.Cell(row, 16));
                 item.Explanation = Text(sheet.Cell(row, 17));
                 item.Note = Text(sheet.Cell(row, 18));
-                item.CancelReason = Text(sheet.Cell(row, WorkReportTemplateLayout.ReportCancelReasonColumn));
             }
 
             yield return item;

@@ -55,7 +55,6 @@ const COLORS = {
   headerBg: "#d9e1f2",
   unitBg: "#fff2cc",
   groupBg: "#ddebf7",
-  cancelledBg: "#f5f5f5",
   negative: "#cf1322",
   white: "#ffffff",
 };
@@ -228,8 +227,7 @@ const reportColumns = (weekLabel: string): ImageColumn[] => [
     header: "Theo thực tế (12)",
     width: 90,
     align: "right",
-    value: (item) =>
-      asReport(item).isCancelled ? "" : formatNum(asReport(item).actualMinutes),
+    value: (item) => formatNum(asReport(item).actualMinutes),
   },
   {
     key: "diff",
@@ -270,13 +268,7 @@ const reportColumns = (weekLabel: string): ImageColumn[] => [
     header: "Diễn giải (17)",
     width: 220,
     align: "left",
-    value: (item) => {
-      const report = asReport(item);
-      if (report.isCancelled) {
-        return `Hủy${report.cancelReason ? `: ${report.cancelReason}` : ""}`;
-      }
-      return report.explanation ?? "";
-    },
+    value: (item) => asReport(item).explanation ?? "",
   },
   ...commonEnd(weekLabel),
 ];
@@ -611,11 +603,6 @@ export const renderWorkGridImage = (
       ctx.textAlign = "left";
       ctx.fillText("Không có công việc", MARGIN + PADDING_X, y + rowHeight / 2);
     } else {
-      const cancelled = isReport && asReport(row.item).isCancelled;
-      if (cancelled) {
-        ctx.fillStyle = COLORS.cancelledBg;
-        ctx.fillRect(MARGIN, y, tableWidth, rowHeight);
-      }
       ctx.font = font();
       columns.forEach((column, columnIndex) => {
         const x = lefts[columnIndex];
@@ -624,13 +611,11 @@ export const renderWorkGridImage = (
         const empty = lines.length === 1 && lines[0] === "";
         const negative =
           column.key === "diff" && (asReport(row.item).diffMinutes ?? 0) < 0;
-        ctx.fillStyle = cancelled
-          ? COLORS.muted
-          : negative
-            ? COLORS.negative
-            : empty
-              ? COLORS.muted
-              : COLORS.text;
+        ctx.fillStyle = negative
+          ? COLORS.negative
+          : empty
+            ? COLORS.muted
+            : COLORS.text;
         drawLines(
           ctx,
           empty ? [DASH] : lines,

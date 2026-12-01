@@ -88,6 +88,67 @@ public class WorkItemSupport(
         return members.Select(x => ((int?)x.EmployeeId, x.FullName)).ToList();
     }
 
+    /// <summary>
+    /// Báo cáo (01/12/2026): người thực hiện (nhân viên) vắng ít nhất 1 ngày trong [start, end] (tab Nhân sự tổ) → 400,
+    /// phải đổi người khác mới lưu được.
+    /// </summary>
+    public async Task EnsureWorkersPresentAsync(
+        IReadOnlyList<(int? EmployeeId, string DisplayName)> workers, DateOnly start, DateOnly end,
+        CancellationToken cancellationToken)
+    {
+        var ids = workers.Where(x => x.EmployeeId is not null).Select(x => x.EmployeeId!.Value).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        var absences = await absenceRepository.GetByEmployeesAsync(ids, start, end, cancellationToken);
+        if (absences.Count == 0)
+        {
+            return;
+        }
+
+        var absent = workers
+            .Where(x => x.EmployeeId is not null)
+            .Select(x => (x.DisplayName, Dates: absences.Where(a => a.EmployeeId == x.EmployeeId)
+                .Select(a => a.AbsenceDate).Distinct().OrderBy(d => d).ToList()))
+            .Where(x => x.Dates.Count > 0)
+            .Select(x => $"{x.DisplayName} ({string.Join(", ", x.Dates.Select(d => d.ToString("dd/MM")))})");
+        throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
+        {
+            ["workers"] = [$"Người thực hiện vắng ngày làm {string.Join(", ", absent)}. Hãy đổi người khác."],
+        });
+    }
+
+    /// <summary>Điền ngày vắng (trong khoảng ngày của dòng) cho người thực hiện của các dòng báo cáo (1 truy vấn).</summary>
+    public async Task FillAbsentDatesAsync(IReadOnlyCollection<WorkReportItemDto> items, CancellationToken cancellationToken)
+    {
+        var ids = items.SelectMany(x => x.Workers)
+            .Where(x => x.EmployeeId is not null).Select(x => x.EmployeeId!.Value).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        var absences = await absenceRepository.GetByEmployeesAsync(
+            ids, items.Min(x => x.StartDate), items.Max(x => x.EndDate), cancellationToken);
+        if (absences.Count == 0)
+        {
+            return;
+        }
+
+        var byEmployee = absences.ToLookup(x => x.EmployeeId, x => x.AbsenceDate);
+        foreach (var item in items)
+        {
+            foreach (var worker in item.Workers.Where(x => x.EmployeeId is not null))
+            {
+                worker.AbsentDates = byEmployee[worker.EmployeeId!.Value]
+                    .Where(d => d >= item.StartDate && d <= item.EndDate)
+                    .Distinct().OrderBy(d => d).ToList();
+            }
+        }
+    }
+
     /// <summary>Bỏ người vắng mọi ngày làm của khoảng [start, end] (vắng 1 ngày trong khoảng nhiều ngày vẫn giữ).</summary>
     public async Task<IReadOnlyList<(int EmployeeId, string FullName)>> ExcludeAbsentAsync(
         IReadOnlyList<(int EmployeeId, string FullName)> members, DateOnly start, DateOnly end, string laborType,
@@ -250,15 +311,12 @@ public class WorkItemSupport(
         return new WorkItemLookups(categories, employees);
     }
 
-    /// <summary>Điền họ tên người sửa cuối (UpdatedBy là mã NV) cho dòng kế hoạch / báo cáo, người hủy dòng báo cáo.</summary>
+    /// <summary>Điền họ tên người sửa cuối (UpdatedBy là mã NV) cho dòng kế hoạch / báo cáo.</summary>
     public async Task FillUpdatedByNamesAsync(IEnumerable<WorkItemDtoBase> dtos, CancellationToken cancellationToken)
     {
         var list = dtos.ToList();
-        var reports = list.OfType<WorkReportItemDto>().ToList();
-        var names = await GetEmployeeNamesAsync(
-            list.Select(x => x.UpdatedBy).Concat(reports.Select(x => x.CancelledBy)), cancellationToken);
+        var names = await GetEmployeeNamesAsync(list.Select(x => x.UpdatedBy), cancellationToken);
         list.ForEach(x => x.UpdatedByName = x.UpdatedBy is { } code ? names.GetValueOrDefault(code) : null);
-        reports.ForEach(x => x.CancelledByName = x.CancelledBy is { } code ? names.GetValueOrDefault(code) : null);
     }
 
     /// <summary>Điền họ tên người sửa cuối cho vật tư.</summary>

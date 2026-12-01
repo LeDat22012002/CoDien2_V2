@@ -248,6 +248,8 @@ export interface WorkItemWorker {
   employeeId?: number | null;
   empCode?: string | null;
   displayName: string;
+  /** Chỉ dòng báo cáo: ngày vắng (tab Nhân sự tổ) trong ngày của dòng → tên đỏ, phải đổi người mới lưu được. */
+  absentDates?: string[];
 }
 
 /** Phần chung của dòng kế hoạch và dòng báo cáo. */
@@ -322,28 +324,27 @@ export interface WorkReportItem extends WorkItemBase {
   planItemId?: number | null;
   /** Mã công việc của dòng kế hoạch gốc (báo cáo đánh mã riêng; để đối chiếu). */
   planCode?: string | null;
-  /** Việc phát sinh: sửa / xóa mọi cột. Dòng từ kế hoạch: chỉ nhập (12)–(18), không xóa, hủy được. */
+  /**
+   * Việc phát sinh: sửa / xóa mọi cột. Dòng từ kế hoạch: chỉ nhập (9) (đúng số người kế hoạch; "Cả tổ" theo kế hoạch)
+   * và (12)–(18), không xóa. Việc không làm: để trống (12), ghi lý do ở (17).
+   */
   isUnplanned: boolean;
   /** (11) Giờ KH. */
   plannedMinutes?: number | null;
   /** (12) null = chưa nhập (chưa tính giờ công). */
   actualMinutes?: number | null;
-  /** (12) dùng để cộng: chưa nhập / đã hủy = 0. */
+  /** (12) dùng để cộng: chưa nhập = 0. */
   effectiveActualMinutes: number;
-  /** (13) Chênh lệch = kế hoạch − thực tế; null khi chưa nhập thực tế / đã hủy. */
+  /** (13) Chênh lệch = kế hoạch − thực tế; null khi chưa nhập thực tế. */
   diffMinutes?: number | null;
+  /** Dòng từ kế hoạch (không "Cả tổ"): số người phải chọn ở (9) = số người kế hoạch; null = không giới hạn. */
+  requiredWorkerCount?: number | null;
   resultPercent?: number | null;
   workPermit?: string | null;
   fiveS?: string | null;
   explanation?: string | null;
-  /** Đã nhập phần thực hiện (12)(14)–(17); GPLV / 5S chép từ kế hoạch mà chưa sửa không tính. */
+  /** Đã nhập phần thực hiện (9) (chọn lại người), (12)(14)–(17); GPLV / 5S chép từ kế hoạch mà chưa sửa không tính. */
   isResultEntered?: boolean;
-  /** Việc kế hoạch không thực hiện: không tính giờ công báo cáo. */
-  isCancelled: boolean;
-  cancelReason?: string | null;
-  cancelledAt?: string | null;
-  cancelledBy?: string | null;
-  cancelledByName?: string | null;
 }
 
 /** Phần chung của form tuần 1 tổ/kíp ở lưới kế hoạch / báo cáo. */
@@ -703,7 +704,6 @@ export interface WorkReportImportItemRow extends WorkReportImportRowBase {
   fiveS?: string | null;
   explanation?: string | null;
   note?: string | null;
-  cancelReason?: string | null;
 }
 
 export interface WorkReportImportMaterialRow extends WorkReportImportRowBase {
@@ -761,7 +761,6 @@ export interface WorkReportImportPreview extends WorkReportImportData {
 export interface WorkReportImportResult {
   createdItems: number;
   updatedItems: number;
-  cancelledItems: number;
   createdMaterials: number;
   updatedMaterials: number;
   notSaved: number;

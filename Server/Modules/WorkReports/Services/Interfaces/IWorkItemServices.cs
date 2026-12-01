@@ -41,7 +41,7 @@ public interface IWorkPlanService
 
 /// <summary>
 /// Báo cáo tuần: lưới, tổng hợp (dòng kế hoạch tự đồng bộ khi báo cáo mở), việc phát sinh thêm/sửa/xóa,
-/// dòng từ kế hoạch chỉ nhập (12)–(18) và hủy / bỏ hủy.
+/// dòng từ kế hoạch chỉ nhập (9) (đúng số người kế hoạch) và (12)–(18).
 /// </summary>
 public interface IWorkReportService
 {
@@ -52,14 +52,11 @@ public interface IWorkReportService
     /// <summary>Thêm việc phát sinh (không có trong kế hoạch).</summary>
     Task<WorkReportItemDto> CreateAsync(int formId, ReportItemRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Việc phát sinh: sửa mọi cột. Dòng từ kế hoạch: chỉ (12)(14)–(18). Dòng đã hủy: không sửa.</summary>
+    /// <summary>
+    /// Việc phát sinh: sửa mọi cột. Dòng từ kế hoạch: (9) người thực hiện (đúng số người kế hoạch) và (12)(14)–(18).
+    /// Người thực hiện vắng ngày làm của dòng → 400.
+    /// </summary>
     Task<WorkReportItemDto> UpdateAsync(int id, UpdateReportItemRequest request, CancellationToken cancellationToken);
-
-    /// <summary>Hủy việc kế hoạch không thực hiện (lý do bắt buộc): không tính giờ công báo cáo.</summary>
-    Task<WorkReportItemDto> CancelAsync(int id, CancelReportItemRequest request, CancellationToken cancellationToken);
-
-    /// <summary>Bỏ hủy.</summary>
-    Task<WorkReportItemDto> RestoreAsync(int id, RestoreReportItemRequest request, CancellationToken cancellationToken);
 
     /// <summary>Chỉ việc phát sinh; xóa cả vật tư báo cáo của dòng.</summary>
     Task DeleteAsync(int id, CancellationToken cancellationToken);

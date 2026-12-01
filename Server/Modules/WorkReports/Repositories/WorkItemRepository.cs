@@ -92,5 +92,6 @@ public class WorkReportItemRepository(AppDbContext dbContext)
     }
 
     public Task<WorkReportItem?> GetByPlanItemIdAsync(int planItemId, CancellationToken cancellationToken) =>
-        Items.AsNoTracking().FirstOrDefaultAsync(x => x.PlanItemId == planItemId, cancellationToken);
+        // Kèm người thực hiện: HasReportData cần biết kỹ sư đã chọn lại người ở báo cáo chưa
+        Items.AsNoTracking().Include(x => x.Workers).FirstOrDefaultAsync(x => x.PlanItemId == planItemId, cancellationToken);
 }

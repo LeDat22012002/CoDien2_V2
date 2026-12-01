@@ -21,6 +21,7 @@ import {
   Space,
   Table,
   Tabs,
+  Tag,
   Tooltip,
   Typography,
   type TableColumnsType,
@@ -171,12 +172,6 @@ const itemFields = (isPlan: boolean): FieldDef<WorkReportImportItemRow>[] => [
           width: COLUMN_WIDTH.text,
           multiline: true,
         },
-        {
-          field: "cancelReason",
-          title: "Lý do hủy (19)",
-          width: COLUMN_WIDTH.text,
-          multiline: true,
-        },
       ] as FieldDef<WorkReportImportItemRow>[])),
 ];
 
@@ -249,6 +244,33 @@ const countWorkers = (values: string[], form?: WorkReportImportForm) => {
         member.groupName && groups.includes(wholeGroupLabel(member.groupName)),
     ).length;
   return values.length;
+};
+
+/** Ngày trong ô (7) "dd/MM/yyyy" (hoặc khoảng ngày cũ) → [bắt đầu, kết thúc] dạng yyyy-MM-dd. */
+const dateRangeOf = (text?: string | null): [string, string] | undefined => {
+  const found = [...(text ?? "").matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{4})/g)].map(
+    ([, day, month, year]) =>
+      `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`,
+  );
+  return found.length > 0 ? [found[0], found[found.length - 1]] : undefined;
+};
+
+/** Báo cáo: họ tên nhân viên tổ/kíp vắng (tab Nhân sự tổ) trong ngày của dòng → tô đỏ ở ô (9). */
+const absentNamesOf = (
+  form: WorkReportImportForm | undefined,
+  dates: string | null | undefined,
+) => {
+  const range = dateRangeOf(dates);
+  if (!form || !range) return new Set<string>();
+  return new Set(
+    form.members
+      .filter((member) =>
+        (member.absentDates ?? []).some(
+          (date) => date >= range[0] && date <= range[1],
+        ),
+      )
+      .map((member) => member.fullName),
+  );
 };
 
 /** "A, B" → ["A", "B"]. */
@@ -326,11 +348,17 @@ export const ImportPreviewModal = ({
     data.forms.find((form) => form.formId === formId);
 
   /** Lựa chọn người thực hiện như trên lưới: "Cả tổ" (kèm số người) / "Cả tổ" từng tổ gợi ý, rồi nhân viên tổ/kíp. */
-  const workerOptionsOf = (formId: number, current: string[]) => {
+  const workerOptionsOf = (
+    formId: number,
+    current: string[],
+    /** Dòng báo cáo lấy từ kế hoạch: chỉ đổi người, không chọn "Cả tổ". */
+    withoutWhole = false,
+  ) => {
     const form = formOf(formId);
     const groups = groupLabels(form);
-    const wholeOptions =
-      groups.length > 0
+    const wholeOptions = withoutWhole
+      ? []
+      : groups.length > 0
         ? groups.map((label) => ({
             value: label,
             label: `${label} (${countWorkers([label], form)} người)`,
@@ -348,7 +376,9 @@ export const ImportPreviewModal = ({
       ]),
     ].filter((name) => !wholeOptions.some((option) => option.value === name));
     return [
-      { label: "Cả tổ", options: wholeOptions },
+      ...(wholeOptions.length > 0
+        ? [{ label: "Cả tổ", options: wholeOptions }]
+        : []),
       {
         label: "Nhân viên tổ/kíp (gõ tên khác rồi Enter nếu không có)",
         options: names.map((name) => ({ value: name, label: name })),
@@ -411,7 +441,6 @@ export const ImportPreviewModal = ({
       const parts = [
         result.createdItems && `thêm ${result.createdItems} dòng`,
         result.updatedItems && `sửa ${result.updatedItems} dòng`,
-        result.cancelledItems && `hủy ${result.cancelledItems} việc`,
         result.createdMaterials && `thêm ${result.createdMaterials} vật tư`,
         result.updatedMaterials && `sửa ${result.updatedMaterials} vật tư`,
       ].filter(Boolean);
@@ -507,7 +536,8 @@ export const ImportPreviewModal = ({
         {(row.lockedFields.includes(def.field) ? web : value) || value || "—"}
       </Typography.Text>
     ) : def.field === "workers" ? (
-      // Người thực hiện như trên lưới: "Cả tổ" và người lẻ loại trừ nhau; gõ tên ngoài danh sách = tên tự do
+      // Người thực hiện như trên lưới: "Cả tổ" và người lẻ loại trừ nhau; gõ tên ngoài danh sách = tên tự do.
+      // Báo cáo: người vắng ngày của dòng chữ đỏ; dòng lấy từ kế hoạch chỉ đổi người (không "Cả tổ")
       <Select
         mode="tags"
         aria-label={def.title}
@@ -518,7 +548,27 @@ export const ImportPreviewModal = ({
         options={workerOptionsOf(
           row.formId,
           workerValues(value, formOf(row.formId)),
+          !isPlan && row.lockedFields.includes("plannedMinutes"),
         )}
+        tagRender={({ label, value: tagValue, closable, onClose }) => {
+          const absent = absentNamesOf(
+            formOf(row.formId),
+            (row as unknown as WorkReportImportItemRow).dates ||
+              row.webValues.dates,
+          ).has(String(tagValue));
+          return (
+            <Tag
+              closable={closable}
+              onClose={onClose}
+              color={absent ? "error" : undefined}
+              title={absent ? "Vắng ngày này (tab Nhân sự tổ): đổi người khác" : undefined}
+              className="me-1"
+            >
+              {label}
+              {absent && " (vắng)"}
+            </Tag>
+          );
+        }}
         onChange={(next: string[]) => {
           const isWhole = (item: string) =>
             item === WHOLE_UNIT_LABEL ||

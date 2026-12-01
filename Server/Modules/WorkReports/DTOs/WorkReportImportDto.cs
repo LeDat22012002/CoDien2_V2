@@ -109,9 +109,6 @@ public class WorkReportImportItemRow : WorkReportImportRowBase
     public string? FiveS { get; set; }
     public string? Explanation { get; set; }
     public string? Note { get; set; }
-
-    /// <summary>(19) Báo cáo: lý do hủy (chỉ dòng lấy từ kế hoạch).</summary>
-    public string? CancelReason { get; set; }
 }
 
 /// <summary>1 dòng ở sheet VẬT TƯ SỬ DỤNG.</summary>
@@ -168,7 +165,10 @@ public class WorkReportImportFormDto
     /// <summary>Lựa chọn cột (10) KTV phụ trách: kỹ sư được phân công tổ/kíp + người nhập.</summary>
     public IReadOnlyList<EngineerOptionDto> Engineers { get; set; } = [];
 
-    /// <summary>Lựa chọn cột (9) người thực hiện: nhân viên tổ/kíp (đơn vị có tổ gợi ý: kèm tổ của từng người).</summary>
+    /// <summary>
+    /// Lựa chọn cột (9) người thực hiện: nhân viên tổ/kíp (đơn vị có tổ gợi ý: kèm tổ của từng người). Báo cáo:
+    /// AbsentDates = ngày vắng trong tuần (Client tô đỏ / ẩn người vắng ngày của dòng).
+    /// </summary>
     public IReadOnlyList<WorkerOptionDto> Members { get; set; } = [];
 }
 
@@ -187,7 +187,6 @@ public class WorkReportImportResultDto
 {
     public int CreatedItems { get; set; }
     public int UpdatedItems { get; set; }
-    public int CancelledItems { get; set; }
     public int CreatedMaterials { get; set; }
     public int UpdatedMaterials { get; set; }
 
@@ -213,6 +212,6 @@ public static class WorkReportImportStatuses
     /// <summary>Web đã sửa sau khi tải file: giữ bản web trừ khi chọn ghi đè.</summary>
     public const string Conflict = "CONFLICT";
 
-    /// <summary>Không lưu (người dùng bỏ qua, không có quyền, dòng đã hủy / đã xóa trên web…).</summary>
+    /// <summary>Không lưu (người dùng bỏ qua, không có quyền, dòng đã xóa trên web…).</summary>
     public const string Skipped = "SKIPPED";
 }

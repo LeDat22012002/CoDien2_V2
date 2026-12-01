@@ -30,8 +30,7 @@ public class WorkReportDashboardService(
                 var items = form.Items.Where(x => Covers(x, date)).ToList();
                 form.Items = items;
                 form.ItemCount = items.Count;
-                // Dòng đã hủy vẫn hiện (kèm lý do) nhưng không tính giờ công
-                form.TotalPlannedMinutes = items.Where(x => !x.IsCancelled).Sum(x => x.PlannedMinutes ?? 0);
+                form.TotalPlannedMinutes = items.Sum(x => x.PlannedMinutes ?? 0);
                 form.TotalActualMinutes = items.Sum(x => x.EffectiveActualMinutes);
                 return items.Count;
             },
@@ -97,18 +96,17 @@ public class WorkReportDashboardService(
                     .Where(x => day is null || planItemIds.Contains(x.WorkPlanItemId))
                     .Select(x => new SummaryMaterial(x.WeeklyFormId, x.MaterialCode, x.MaterialName)));
 
-                // Thực hiện: form báo cáo (gồm dòng phát sinh); dòng đã hủy không tính (giờ KH vẫn tính ở kế hoạch)
+                // Thực hiện: form báo cáo (gồm dòng phát sinh); việc không làm = (12) trống → giờ thực tế 0
                 var reportGrid = await reportService.GetGridAsync(gridRequest, cancellationToken);
                 reportGrid.Categories.ToList().ForEach(x => categories.TryAdd(x.Id, x));
                 var weekReportItems = reportGrid.Forms.SelectMany(x => x.Items)
-                    .Where(x => !x.IsCancelled)
                     .Where(x => day is null || Covers(x, day.Value)).ToList();
                 reportItems.AddRange(weekReportItems);
                 var reportItemIds = weekReportItems.Select(x => x.Id).ToHashSet();
                 reportMaterials.AddRange(
                     (await reportMaterialRepository.GetByFormIdsAsync(
                         reportGrid.Forms.Select(x => x.FormId).ToList(), cancellationToken))
-                    // Chỉ vật tư của dòng được tính (trong ngày đang xem, chưa hủy)
+                    // Chỉ vật tư của dòng trong ngày đang xem
                     .Where(x => reportItemIds.Contains(x.WorkReportItemId))
                     // Số lượng thực tế trống = bằng kế hoạch; = 0 nghĩa là dự kiến nhưng không dùng → không đếm
                     .Where(x => (x.ActualQuantity ?? x.PlannedQuantity) != 0)

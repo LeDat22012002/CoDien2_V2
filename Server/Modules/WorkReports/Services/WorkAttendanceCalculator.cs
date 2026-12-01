@@ -3,7 +3,7 @@ using Server.Modules.WorkReports.Entities;
 
 namespace Server.Modules.WorkReports.Services;
 
-/// <summary>Phút công việc của 1 dòng báo cáo (đã bỏ dòng hủy) cùng khoảng ngày làm.</summary>
+/// <summary>Phút công việc của 1 dòng báo cáo cùng khoảng ngày làm.</summary>
 public readonly record struct AttendanceWork(DateOnly Start, DateOnly End, decimal Minutes);
 
 /// <summary>

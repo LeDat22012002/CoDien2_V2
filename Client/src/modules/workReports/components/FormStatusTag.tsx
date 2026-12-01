@@ -6,7 +6,7 @@ interface FormStatusTagProps {
   status: FormPhaseStatus;
 }
 
-/** Trạng thái giai đoạn của form: Đang nhập / Đã khóa / Chưa tới tuần (icon + chữ). */
+/** Trạng thái giai đoạn của form: Đang nhập / Đã khóa / Chưa mở (icon + chữ). */
 export const FormStatusTag = ({ status }: FormStatusTagProps) => {
   const meta = FORM_STATUS_META[status];
   return <StatusTag status={meta.status} label={meta.label} />;

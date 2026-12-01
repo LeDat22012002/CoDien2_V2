@@ -112,8 +112,7 @@ public class WorkReportItemConfiguration : IEntityTypeConfiguration<WorkReportIt
         builder.Property(x => x.PlanWorkPermit).HasMaxLength(20);
         builder.Property(x => x.PlanFiveS).HasMaxLength(255);
         builder.Property(x => x.Explanation).HasMaxLength(1000);
-        builder.Property(x => x.CancelReason).HasMaxLength(500);
-        builder.Property(x => x.CancelledBy).HasMaxLength(50);
+        builder.Property(x => x.PlanWorkersKey).HasMaxLength(64);
 
         // Không khai báo FK tới WorkPlanItem: dòng báo cáo tự đồng bộ theo kế hoạch (WorkReportPlanSync).
         // Unique: 1 dòng kế hoạch chỉ có 1 dòng báo cáo (chưa xóa)

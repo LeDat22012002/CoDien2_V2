@@ -31,6 +31,7 @@ public class WorkReportImportService(
     IWeeklyFormRepository formRepository,
     IEmployeeService employeeService,
     IWorkReportNotifier notifier,
+    IWorkReportAbsenceRepository absenceRepository,
     IUnitOfWork unitOfWork) : IWorkReportImportService
 {
     /// <summary>Dung lượng file tối đa (10 MB).</summary>
@@ -257,20 +258,8 @@ public class WorkReportImportService(
             return (await reportService.CreateAsync(action.Row.FormId, reportRequest, cancellationToken)).Id;
         }
 
-        var rowVersion = reportRequest.RowVersion;
-        if (action.HasUpdate)
-        {
-            rowVersion = (await reportService.UpdateAsync(id, reportRequest, cancellationToken)).RowVersion;
-            result.UpdatedItems++;
-        }
-
-        if (action.CancelReason is { } reason)
-        {
-            await reportService.CancelAsync(
-                id, new CancelReportItemRequest { Reason = reason, RowVersion = rowVersion }, cancellationToken);
-            result.CancelledItems++;
-        }
-
+        await reportService.UpdateAsync(id, reportRequest, cancellationToken);
+        result.UpdatedItems++;
         return id;
     }
 
@@ -297,11 +286,6 @@ public class WorkReportImportService(
         /// <summary>UpdatePlanItemRequest / UpdateReportItemRequest (dòng mới dùng như request thêm).</summary>
         public required WorkItemRequestBase Request { get; init; }
 
-        /// <summary>Có sửa cột (không chỉ hủy).</summary>
-        public bool HasUpdate { get; init; }
-
-        public string? CancelReason { get; init; }
-
         /// <summary>Mã tạm (chữ hoa) của dòng mới để vật tư gắn vào.</summary>
         public string? TempCode { get; init; }
     }
@@ -326,7 +310,8 @@ public class WorkReportImportService(
         IReadOnlyDictionary<int, WorkMaterialDto> MaterialsById,
         IReadOnlyDictionary<string, MaterialPurposeDto> Purposes,
         int? CurrentEmployeeId,
-        EngineerOptionDto? CurrentEngineer);
+        EngineerOptionDto? CurrentEngineer,
+        ILookup<int, DateOnly> Absences);
 
     private async Task<Evaluation> EvaluateAsync(
         WorkReportImportDataDto data, IReadOnlyList<WorkReportImportSheet>? sheets, CancellationToken cancellationToken)
@@ -389,6 +374,21 @@ public class WorkReportImportService(
                 .Select(x => new EngineerOptionDto { EmployeeId = x.Id, FullName = x.FullName })
                 .FirstOrDefault()
             : null;
+        // Báo cáo: ngày vắng (tab Nhân sự tổ) của nhân viên tổ/kíp + người đang có trên dòng → người vắng ngày làm = lỗi
+        var absenceEmployeeIds = forms.Values
+            .SelectMany(x => x.Members.Select(m => m.EmployeeId)
+                .Concat(x.ItemsById.Values.SelectMany(i => i.Workers)
+                    .Where(w => w.EmployeeId is not null).Select(w => w.EmployeeId!.Value)))
+            .Distinct().ToList();
+        var absences = isPlan || absenceEmployeeIds.Count == 0
+            ? Array.Empty<WorkReportAbsence>().ToLookup(x => x.EmployeeId, x => x.AbsenceDate)
+            : (await absenceRepository.GetByEmployeesAsync(absenceEmployeeIds, week.StartDate, week.EndDate, cancellationToken))
+                .ToLookup(x => x.EmployeeId, x => x.AbsenceDate);
+        foreach (var member in forms.Values.SelectMany(x => x.Members))
+        {
+            member.AbsentDates = absences[member.EmployeeId].Distinct().OrderBy(d => d).ToList();
+        }
+
         var lookup = new Lookup(
             isPlan,
             week,
@@ -401,7 +401,8 @@ public class WorkReportImportService(
                 .GroupBy(x => TextNormalizer.ToKey(x.Code))
                 .ToDictionary(g => g.Key, g => g.First()),
             currentEmployeeId,
-            currentEngineer);
+            currentEngineer,
+            absences);
 
         var itemActions = new List<ItemAction>();
         foreach (var row in items)
@@ -487,9 +488,12 @@ public class WorkReportImportService(
 
     // ----- Dòng công việc -----
 
-    /// <summary>Cột (3)–(11) của dòng báo cáo lấy từ kế hoạch: theo kế hoạch, bỏ qua khi nhập.</summary>
+    /// <summary>
+    /// Cột (3)–(11) của dòng báo cáo lấy từ kế hoạch: theo kế hoạch, bỏ qua khi nhập. (9) đổi người được (đúng số người
+    /// kế hoạch); "Cả tổ" thì (9) cũng theo kế hoạch.
+    /// </summary>
     private static readonly string[] PlanRowLockedFields =
-        ["categoryCode", "code", "equipment", "description", "dates", "workers", "engineers", "plannedMinutes"];
+        ["categoryCode", "code", "equipment", "description", "dates", "workerCount", "engineers", "plannedMinutes"];
 
     private static ItemAction? EvaluateItem(WorkReportImportItemRow row, Lookup lookup)
     {
@@ -520,11 +524,6 @@ public class WorkReportImportService(
             return Skip(row, state.CanImport ? "Bạn không có quyền thêm dòng ở tổ/kíp này." : FormClosedMessage(state.Form));
         }
 
-        if (!lookup.IsPlan && TextNormalizer.TrimToNull(row.CancelReason) is not null)
-        {
-            row.Warnings.Add("Dòng mới là việc phát sinh: bỏ qua Lý do hủy (không làm thì không cần nhập dòng).");
-        }
-
         var errors = new Dictionary<string, string[]>();
         var category = ResolveCategory(row.CategoryCode, lookup, errors, requireActive: true);
         var (workers, wholeUnit, groupIds, workerCount) = ResolveWorkers(row.Workers, state, row, errors);
@@ -548,6 +547,7 @@ public class WorkReportImportService(
         ApplyMinutesAndResult(request, row, workerCount, errors, includePlanned: true);
 
         Validate(request, lookup, state, isUnplannedOrPlan: true, errors);
+        CheckAbsentWorkers(request, lookup, errors);
         if (errors.Count > 0)
         {
             return Fail(row, errors);
@@ -558,7 +558,6 @@ public class WorkReportImportService(
         {
             Row = row,
             Request = request,
-            HasUpdate = true,
             TempCode = TextNormalizer.TrimToNull(row.Code)?.ToUpperInvariant(),
         };
     }
@@ -574,21 +573,16 @@ public class WorkReportImportService(
         var isPlanRow = report is { IsUnplanned: false };
         row.WebValues = WebValues(web, state.Form);
         row.LockedFields = isPlanRow ? [.. PlanRowLockedFields] : ["code"];
-        if (lookup.IsPlan)
+        if (report is { IsUnplanned: false, IsWholeUnit: true })
         {
-            row.LockedFields.Add("cancelReason");
-        }
-        else if (!isPlanRow)
-        {
-            // Việc phát sinh: không hủy, không làm thì xóa trên web
-            row.LockedFields.Add("cancelReason");
+            row.LockedFields.Add("workers");
         }
 
         // Ô khác web (ô trống = giữ web; ô chỉ xem bị bỏ qua)
         var ignoredLocked = false;
         foreach (var (field, value) in FileValues(row))
         {
-            if (TextNormalizer.TrimToNull(value) is null || field == "cancelReason")
+            if (TextNormalizer.TrimToNull(value) is null)
             {
                 continue;
             }
@@ -611,41 +605,14 @@ public class WorkReportImportService(
         if (ignoredLocked)
         {
             row.Warnings.Add(isPlanRow
-                ? "Dòng lấy từ kế hoạch: cột (3)–(11) theo kế hoạch, giá trị sửa trong file bị bỏ qua."
+                ? "Dòng lấy từ kế hoạch: cột (3)–(11) (trừ (9) người thực hiện) theo kế hoạch, giá trị sửa trong file bị bỏ qua."
                 : "Mã công việc của dòng có sẵn không đổi được; giá trị sửa trong file bị bỏ qua.");
-        }
-
-        var cancelReason = TextNormalizer.TrimToNull(row.CancelReason);
-        string? cancelAction = null;
-        if (cancelReason is not null && !row.LockedFields.Contains("cancelReason"))
-        {
-            if (report!.IsCancelled)
-            {
-                if (cancelReason != report.CancelReason)
-                {
-                    row.Warnings.Add("Dòng đã hủy trên web: lý do hủy trong file bị bỏ qua.");
-                }
-            }
-            else
-            {
-                cancelAction = cancelReason;
-                row.ChangedFields.Add("cancelReason");
-            }
-        }
-        else if (cancelReason is not null && !lookup.IsPlan && !isPlanRow)
-        {
-            row.Warnings.Add("Việc phát sinh không hủy được (không làm thì xóa trên web): bỏ qua Lý do hủy.");
         }
 
         if (row.ChangedFields.Count == 0)
         {
             row.Status = WorkReportImportStatuses.Unchanged;
             return null;
-        }
-
-        if (report is { IsCancelled: true })
-        {
-            return Skip(row, "Dòng đã hủy trên web: bỏ hủy trên web rồi mới sửa được.");
         }
 
         if (!state.Form.CanUpdate)
@@ -705,6 +672,11 @@ public class WorkReportImportService(
         {
             (request.Workers, request.IsWholeUnit, request.WholeGroupOrgUnitIds, workerCount) =
                 ResolveWorkers(row.Workers, state, row, errors);
+            if (isPlanRow && request.IsWholeUnit)
+            {
+                // Dòng từ kế hoạch: không đổi thành "Cả tổ" (số người theo kế hoạch)
+                errors["workers"] = [$"Dòng lấy từ kế hoạch: ghi tên đúng {report!.RequiredWorkerCount ?? web.WorkerCount} người, không ghi \"Cả tổ\"."];
+            }
         }
         else
         {
@@ -746,7 +718,8 @@ public class WorkReportImportService(
             reportRequest.PlannedMinutes = report!.PlannedMinutes;
         }
 
-        Validate(request, lookup, state, isUnplannedOrPlan: !isPlanRow, errors);
+        Validate(request, lookup, state, isUnplannedOrPlan: !isPlanRow, errors, report);
+        CheckAbsentWorkers(request, lookup, errors);
         if (errors.Count > 0)
         {
             return Fail(row, errors);
@@ -759,8 +732,6 @@ public class WorkReportImportService(
             Row = row,
             Id = web.Id,
             Request = request,
-            HasUpdate = row.ChangedFields.Any(x => x != "cancelReason"),
-            CancelReason = cancelAction,
         };
     }
 
@@ -1048,13 +1019,13 @@ public class WorkReportImportService(
     {
         if (TextNormalizer.TrimToNull(text) is null)
         {
-            errors["dates"] = ["Nhập ngày thực hiện (vd 18/11/2026 hoặc 16/11 – 18/11/2026)."];
+            errors["dates"] = ["Nhập ngày thực hiện (1 ngày, vd 18/11/2026)."];
             return;
         }
 
         if (!WorkReportImportParser.TryParseDateRange(text, week, out var start, out var end))
         {
-            errors["dates"] = [$"Ngày \"{text}\" không đọc được (vd 18/11/2026 hoặc 16/11 – 18/11/2026)."];
+            errors["dates"] = [$"Ngày \"{text}\" không đọc được (vd 18/11/2026)."];
             return;
         }
 
@@ -1348,9 +1319,34 @@ public class WorkReportImportService(
     }
 
     /// <summary>Kiểm tra như khi lưu trên lưới (validator chung); lỗi gắn vào trường của dòng nhập.</summary>
+    /// <summary>
+    /// Báo cáo: người thực hiện chọn lẻ (không "Cả tổ") vắng ngày làm của dòng (tab Nhân sự tổ) → lỗi, phải đổi người
+    /// (lưu trên web cũng bị chặn).
+    /// </summary>
+    private static void CheckAbsentWorkers(WorkItemRequestBase request, Lookup lookup, Dictionary<string, string[]> errors)
+    {
+        if (lookup.IsPlan || request.IsWholeUnit || request.StartDate is not { } start || errors.ContainsKey("workers"))
+        {
+            return;
+        }
+
+        var end = request.EndDate ?? start;
+        var absent = request.Workers
+            .Where(x => x.EmployeeId is not null)
+            .Select(x => (x.DisplayName, Dates: lookup.Absences[x.EmployeeId!.Value]
+                .Where(d => d >= start && d <= end).Distinct().OrderBy(d => d).ToList()))
+            .Where(x => x.Dates.Count > 0)
+            .Select(x => $"{x.DisplayName ?? "?"} ({string.Join(", ", x.Dates.Select(d => d.ToString("dd/MM")))})")
+            .ToList();
+        if (absent.Count > 0)
+        {
+            errors["workers"] = [$"Người thực hiện vắng ngày làm (tab Nhân sự tổ): {string.Join(", ", absent)}. Hãy đổi người khác."];
+        }
+    }
+
     private static void Validate(
         WorkItemRequestBase request, Lookup lookup, FormState state, bool isUnplannedOrPlan,
-        Dictionary<string, string[]> errors)
+        Dictionary<string, string[]> errors, WorkReportItemDto? planRow = null)
     {
         WorkItemSupport.NormalizeCommon(request);
         try
@@ -1364,7 +1360,8 @@ public class WorkReportImportService(
                     WorkItemRequestValidator.ValidateReport(report, lookup.Week, state.Form.LaborType, isUnplanned: true);
                     break;
                 case ReportItemRequest report:
-                    WorkItemRequestValidator.ValidateReportResult(report);
+                    WorkItemRequestValidator.ValidateReportResult(
+                        report, planRow?.RequiredWorkerCount, checkWorkers: planRow is not { IsWholeUnit: true });
                     break;
             }
         }
@@ -1435,7 +1432,7 @@ public class WorkReportImportService(
                 values["workPermit"] = report.WorkPermit;
                 values["fiveS"] = report.FiveS;
                 values["explanation"] = report.Explanation;
-                values["cancelReason"] = report.CancelReason;
+                values["workerCount"] = report.WorkerCount > 0 ? report.WorkerCount.ToString(CultureInfo.InvariantCulture) : null;
                 break;
         }
 
@@ -1449,7 +1446,7 @@ public class WorkReportImportService(
         ("workerCount", row.WorkerCount), ("engineers", row.Engineers),
         ("plannedMinutes", row.PlannedMinutes), ("actualMinutes", row.ActualMinutes),
         ("resultPercent", row.ResultPercent), ("workPermit", row.WorkPermit), ("fiveS", row.FiveS),
-        ("explanation", row.Explanation), ("note", row.Note), ("cancelReason", row.CancelReason),
+        ("explanation", row.Explanation), ("note", row.Note),
     ];
 
     private static string? GetFileValue(WorkReportImportItemRow row, string field) =>
@@ -1561,7 +1558,7 @@ public class WorkReportImportService(
         form.Status switch
         {
             FormPhaseStatuses.Locked => "Tổ/kíp đã khóa (quá hạn): cần mở khóa trước khi nhập.",
-            FormPhaseStatuses.NotStarted => "Chưa tới tuần báo cáo: chưa nhập được.",
+            FormPhaseStatuses.NotStarted => "Báo cáo chưa mở (mở lúc kế hoạch tuần này đến hạn): chưa nhập được.",
             _ => "Bạn không có quyền nhập tổ/kíp này.",
         };
 
