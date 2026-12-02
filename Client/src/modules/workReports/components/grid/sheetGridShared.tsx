@@ -18,6 +18,7 @@ import {
   toIsoDate,
 } from "@/shared/utils/format";
 import type { ConflictField } from "@/modules/workReports/utils/conflictFields";
+
 import { EquipmentInput } from "@/modules/workReports/components/EquipmentInput";
 import { WorkerSelect } from "@/modules/workReports/components/WorkerSelect";
 import {
@@ -57,6 +58,7 @@ import {
 } from "@/modules/workReports/utils/workReportUtils";
 import { WHOLE_UNIT_LABEL } from "@/modules/workReports/constants/workReportOptions";
 import { createSheetLeafColumns } from "@/modules/workReports/utils/sheetTableColumns";
+import type { GridFilterKey } from "./gridColumnFilters";
 
 /**
  * Phần dùng chung của Bảng kế hoạch (PlanGridTable) và Bảng báo cáo (ReportGridTable): dựng dòng theo tổ/kíp → đầu mục,
@@ -326,7 +328,9 @@ const shortDates = (dates: string[]) =>
  * Ô người thực hiện khi xem: "Cả tổ" (rê chuột xem danh sách) hoặc tên từng người.
  * Báo cáo: người vắng ngày của dòng (tab Nhân sự tổ) chữ đỏ; dòng từ kế hoạch chưa chọn đủ người: chữ đỏ "Chọn n người".
  */
-const renderWorkers = (item?: WorkItemBase & { requiredWorkerCount?: number | null }) => {
+const renderWorkers = (
+  item?: WorkItemBase & { requiredWorkerCount?: number | null },
+) => {
   if (!item) return null;
   const names = item.workers.map((worker) => worker.displayName);
   const required = item.requiredWorkerCount;
@@ -339,7 +343,10 @@ const renderWorkers = (item?: WorkItemBase & { requiredWorkerCount?: number | nu
       </span>
     );
   }
-  if (!item.isWholeUnit && item.workers.some((worker) => worker.absentDates?.length)) {
+  if (
+    !item.isWholeUnit &&
+    item.workers.some((worker) => worker.absentDates?.length)
+  ) {
     return (
       <span className="whitespace-pre-line wrap-break-word">
         {item.workers.map((worker, index) => {
@@ -348,7 +355,9 @@ const renderWorkers = (item?: WorkItemBase & { requiredWorkerCount?: number | nu
             <span key={`${worker.employeeId ?? worker.displayName}-${index}`}>
               {index > 0 && ", "}
               {absent.length > 0 ? (
-                <Tooltip title={`Vắng ${shortDates(absent)} (tab Nhân sự tổ): đổi người khác`}>
+                <Tooltip
+                  title={`Vắng ${shortDates(absent)} (tab Nhân sự tổ): đổi người khác`}
+                >
                   <span className="cursor-help font-medium text-error">
                     {worker.displayName}
                   </span>
@@ -687,6 +696,8 @@ interface CommonColumnContext<TRow> {
   workersEditOf?: (row: TRow) => { required?: number | null } | undefined;
   /** (8) Cho gõ số người khi (9) trống (kế hoạch: chưa biết ai làm). */
   allowManualWorkerCount?: boolean;
+  /** Bộ lọc kiểu Excel ở tiêu đề cột (3), (5), (10) (useGridColumnFilters). */
+  columnFilter?: (key: GridFilterKey) => ColumnType<TRow>;
   /** Bọc giá trị ô khi xem (vd ô trống bấm để nhập ngay); không có = hiện giá trị. */
   renderFillable?: (
     row: TRow,
@@ -695,7 +706,6 @@ interface CommonColumnContext<TRow> {
   ) => ReactNode;
   onSave: () => void;
 }
-
 
 /** Ô đang sửa thì hiện control, không thì hiện giá trị; locked = cột chỉ xem của dòng đang sửa. */
 const makeCell =
@@ -743,6 +753,7 @@ export const commonLeadingColumns = <TRow,>(
       width: 130,
       align: "center",
       fixed: "left",
+      ...ctx.columnFilter?.("category"),
       // Đầu mục cố định theo nhóm (A, B…) nên chỉ hiển thị, không cho chọn
       render: (_, row) => {
         if (ctx.isHeaderRow(row)) return null;
@@ -767,6 +778,7 @@ export const commonLeadingColumns = <TRow,>(
       width: 160,
       align: "center",
       fixed: "left",
+      ...ctx.columnFilter?.("equipment"),
       render: (_, row) =>
         cell(
           row,
@@ -838,7 +850,9 @@ export const commonLeadingColumns = <TRow,>(
             className="mb-0"
             rules={[{ required: true, message: "Chọn ngày" }]}
             getValueProps={(value?: [Dayjs, Dayjs]) => ({ value: value?.[0] })}
-            normalize={(value?: Dayjs | null) => (value ? [value, value] : undefined)}
+            normalize={(value?: Dayjs | null) =>
+              value ? [value, value] : undefined
+            }
           >
             <DatePicker
               aria-label="Ngày thực hiện"
@@ -882,6 +896,8 @@ export const commonLeadingColumns = <TRow,>(
                         name="workerCount"
                         className="mb-0"
                         rules={[
+                          // (8) bắt buộc: (9) trống thì phải gõ số người
+                          { required: true, message: "Nhập số người" },
                           {
                             type: "integer",
                             min: 1,
@@ -919,25 +935,44 @@ export const commonLeadingColumns = <TRow,>(
             // Dòng báo cáo lấy từ kế hoạch: (9) đổi người được (đúng số người kế hoạch), không chọn "Cả tổ"
             const workersEdit = ctx.workersEditOf?.(row);
             const required = workersEdit?.required ?? undefined;
-            if (ctx.isEditingRow(row) && (workersEdit || !ctx.isLeadingLocked?.(row)))
+            if (
+              ctx.isEditingRow(row) &&
+              (workersEdit || !ctx.isLeadingLocked?.(row))
+            )
               return (
                 <Form.Item
                   name="workers"
                   className="mb-0"
-                  rules={
-                    required
+                  rules={[
+                    // Báo cáo: (8) đếm theo (9) nên (9) bắt buộc (kế hoạch: (9) trống thì gõ số người ở (8))
+                    ...(ctx.allowManualWorkerCount
+                      ? []
+                      : [
+                          {
+                            validator: (_: unknown, value?: string[]) =>
+                              (value ?? []).length > 0
+                                ? Promise.resolve()
+                                : Promise.reject(
+                                    new Error("Chọn người thực hiện"),
+                                  ),
+                          },
+                        ]),
+                    ...(required
                       ? [
                           {
-                            validator: (_, value?: string[]) =>
+                            validator: (_: unknown, value?: string[]) =>
+                              (value ?? []).length === 0 ||
                               (value ?? []).length === required
                                 ? Promise.resolve()
                                 : Promise.reject(
-                                    new Error(`Chọn đúng ${required} người (theo kế hoạch)`),
+                                    new Error(
+                                      `Chọn đúng ${required} người (theo kế hoạch)`,
+                                    ),
                                   ),
                           },
                         ]
-                      : undefined
-                  }
+                      : []),
+                  ]}
                 >
                   <WorkerSelect
                     unitId={ctx.unitIdOf(row)}
@@ -959,6 +994,7 @@ export const commonLeadingColumns = <TRow,>(
           key: "engineers",
           width: 160,
           align: "center",
+          ...ctx.columnFilter?.("engineers"),
           render: (_, row) =>
             cell(
               row,

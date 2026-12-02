@@ -54,6 +54,7 @@ import {
   type SheetRow,
   type SheetSection,
 } from "@/modules/workReports/components/grid/sheetGridShared";
+import { useGridColumnFilters } from "@/modules/workReports/components/grid/gridColumnFilters";
 import {
   EDITING_ROW_CLASS,
   SHEET_TABLE_CLASS,
@@ -120,11 +121,18 @@ export const PlanGridTable = ({
   const saveMutation = useSavePlanItem();
   const deleteMutation = useDeletePlanItem();
 
-  const rows = useSheetRows<WorkPlanItem, WeeklyPlanForm>({
+  // Lọc kiểu Excel ở cột (3), (5), (10): chỉ đổi dòng hiển thị; đang lọc thì ẩn đầu mục / tổ không còn dòng
+  const filter = useGridColumnFilters<WorkPlanItem, WeeklyPlanForm>({
     forms,
     categories,
-    hideEmptyGroups,
     sections,
+    editing,
+  });
+  const rows = useSheetRows<WorkPlanItem, WeeklyPlanForm>({
+    forms: filter.forms,
+    categories,
+    hideEmptyGroups: hideEmptyGroups || filter.isActive,
+    sections: filter.sections,
     editing,
     collapsed: collapse.collapsed,
   });
@@ -344,6 +352,7 @@ export const PlanGridTable = ({
     leaf,
     categories,
     week,
+    columnFilter: filter.columnFilter<Row>,
     // (8) Kế hoạch: (9) trống thì gõ số người
     allowManualWorkerCount: true,
     renderHeader,

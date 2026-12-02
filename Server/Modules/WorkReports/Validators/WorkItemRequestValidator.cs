@@ -45,7 +45,7 @@ public static class WorkItemRequestValidator
     /// <param name="laborType">Loại giờ công của form (HC / KIP): tổ HC không được vắt khoảng ngày qua Chủ nhật.</param>
     public static void ValidatePlan(PlanItemRequest request, WorkWeek week, string laborType)
     {
-        var errors = CollectCommon(request, week, laborType);
+        var errors = CollectCommon(request, week, laborType, allowManualWorkerCount: true);
         CheckMinutes(errors, "plannedMinutes", request.PlannedMinutes, "Giờ công kế hoạch", required: true);
         CheckPermitAndFiveS(errors, request.WorkPermit, request.FiveS);
         errors.ThrowIfInvalid();
@@ -55,7 +55,7 @@ public static class WorkItemRequestValidator
     /// <param name="isUnplanned">Dòng thêm ở báo cáo: bắt buộc tự điền giờ công kế hoạch.</param>
     public static void ValidateReport(ReportItemRequest request, WorkWeek week, string laborType, bool isUnplanned)
     {
-        var errors = CollectCommon(request, week, laborType);
+        var errors = CollectCommon(request, week, laborType, allowManualWorkerCount: false);
         if (isUnplanned)
         {
             CheckMinutes(errors, "plannedMinutes", request.PlannedMinutes, "Giờ công kế hoạch", required: true);
@@ -75,7 +75,12 @@ public static class WorkItemRequestValidator
         if (checkWorkers)
         {
             CheckWorkers(errors, request.Workers);
-            if (!errors.ContainsKey("workers") && requiredWorkerCount is { } required && request.Workers.Count != required)
+            if (!errors.ContainsKey("workers") && (request.Workers?.Count ?? 0) == 0)
+            {
+                // (8) không được trống: dòng từ kế hoạch (không phải "Cả tổ") phải ghi tên người thực hiện
+                errors["workers"] = [WorkerCountRequiredReportMessage];
+            }
+            else if (!errors.ContainsKey("workers") && requiredWorkerCount is { } required && request.Workers.Count != required)
             {
                 errors["workers"] =
                 [
@@ -130,8 +135,19 @@ public static class WorkItemRequestValidator
     /// <summary>(8) Số người nhập tay tối đa.</summary>
     public const int MaxWorkerCount = 999;
 
+    /// <summary>Kế hoạch: (8) trống khi (9) trống và chưa gõ số người.</summary>
+    public const string WorkerCountRequiredPlanMessage =
+        "Số người (8) không được để trống.";
+
+    /// <summary>Báo cáo: (8) đếm theo (9) nên (9) phải có tên (hoặc "Cả tổ").</summary>
+    public const string WorkerCountRequiredReportMessage =
+        "Số người (8) không được để trống.";
+
+    /// <param name="allowManualWorkerCount">
+    /// Kế hoạch: (9) trống thì gõ số người ở (8). Báo cáo: (8) đếm theo (9) nên bắt buộc có tên / "Cả tổ".
+    /// </param>
     private static Dictionary<string, string[]> CollectCommon(
-        WorkItemRequestBase request, WorkWeek week, string laborType)
+        WorkItemRequestBase request, WorkWeek week, string laborType, bool allowManualWorkerCount)
     {
         var errors = new Dictionary<string, string[]>();
 
@@ -190,6 +206,20 @@ public static class WorkItemRequestValidator
         if (request.WorkerCount is { } count && count is < 1 or > MaxWorkerCount)
         {
             errors["workerCount"] = [$"Số người từ 1 đến {MaxWorkerCount}."];
+        }
+
+        // 02/12/2026: (8) Số người bắt buộc — có tên / "Cả tổ" ở (9), hoặc (kế hoạch) gõ số người khi (9) trống
+        var hasWorkers = request.IsWholeUnit || request.Workers?.Count > 0;
+        if (!hasWorkers && !errors.ContainsKey("workers"))
+        {
+            if (!allowManualWorkerCount)
+            {
+                errors["workers"] = [WorkerCountRequiredReportMessage];
+            }
+            else if (request.WorkerCount is null && !errors.ContainsKey("workerCount"))
+            {
+                errors["workerCount"] = [WorkerCountRequiredPlanMessage];
+            }
         }
 
         return errors;

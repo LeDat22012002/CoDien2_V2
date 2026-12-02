@@ -14,7 +14,10 @@ public sealed class WorkReportScope
     /// <summary>work-reports.manage: xem, cấu hình tổ/kíp (quản đốc/phó) trong đội/xưởng mình là trưởng/phó.</summary>
     public bool CanManage { get; init; }
 
-    /// <summary>work-reports.assign-engineers: phân công kỹ sư trong phạm vi trưởng/phó (configure → mọi xưởng).</summary>
+    /// <summary>
+    /// work-reports.assign-engineers: phân công kỹ sư tổ/kíp, đội của chính mình (MemberOrgUnitIds + tổ/kíp đang phụ trách),
+    /// không cần chức vụ trưởng/phó; trưởng/phó: xưởng/đội mình; configure → mọi xưởng.
+    /// </summary>
     public bool CanAssignEngineers { get; init; }
 
     /// <summary>work-reports.unlock: mở khóa form quá hạn trong phạm vi trưởng/phó (configure → mọi xưởng).</summary>
@@ -47,6 +50,12 @@ public sealed class WorkReportScope
 
     /// <summary>OrgUnit.Id các xưởng (đơn vị cấp 1) người gọi là trưởng/phó (chỉ tính khi có quyền dùng theo chức vụ).</summary>
     public IReadOnlySet<int> HeadWorkshopIds { get; init; } = new HashSet<int>();
+
+    /// <summary>
+    /// OrgUnit.Id tổ/kíp, đội người gọi thuộc trên sơ đồ (mọi chức vụ, bỏ cấp xưởng / nhà máy) và tổ/kíp đang phụ trách.
+    /// Tổ/kíp thuộc 1 đơn vị trong tập (chính nó hoặc đơn vị cha, vd đội) → được phân công. Chỉ tính khi có assign-engineers.
+    /// </summary>
+    public IReadOnlySet<int> MemberOrgUnitIds { get; init; } = new HashSet<int>();
 
     /// <summary>Quyền thêm/sửa/xóa kế hoạch do admin cấp (work-reports.plan.*), dùng trong phạm vi trưởng/phó.</summary>
     public PhaseRights PlanRights { get; init; } = PhaseRights.None;

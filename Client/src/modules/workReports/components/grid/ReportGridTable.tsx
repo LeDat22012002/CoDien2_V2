@@ -64,6 +64,7 @@ import {
   type SheetRow,
   type SheetSection,
 } from "@/modules/workReports/components/grid/sheetGridShared";
+import { useGridColumnFilters } from "@/modules/workReports/components/grid/gridColumnFilters";
 import {
   EDITING_ROW_CLASS,
   UNPLANNED_ROW_CLASS,
@@ -187,11 +188,18 @@ export const ReportGridTable = ({
   /** Ô cần focus sau khi bấm ô trống để nhập (control chỉ có sau khi dòng vào chế độ sửa). */
   const pendingFocusRef = useRef<keyof RowFormValues>(undefined);
 
-  const rows = useSheetRows<WorkReportItem, WeeklyReportForm>({
+  // Lọc kiểu Excel ở cột (3), (5), (10): chỉ đổi dòng hiển thị; đang lọc thì ẩn đầu mục / tổ không còn dòng
+  const filter = useGridColumnFilters<WorkReportItem, WeeklyReportForm>({
     forms,
     categories,
-    hideEmptyGroups,
     sections,
+    editing,
+  });
+  const rows = useSheetRows<WorkReportItem, WeeklyReportForm>({
+    forms: filter.forms,
+    categories,
+    hideEmptyGroups: hideEmptyGroups || filter.isActive,
+    sections: filter.sections,
     editing,
     collapsed: collapse.collapsed,
   });
@@ -484,6 +492,7 @@ export const ReportGridTable = ({
     leaf,
     categories,
     week,
+    columnFilter: filter.columnFilter<Row>,
     renderHeader,
     isHeaderRow,
     isEditingRow,
@@ -567,10 +576,9 @@ export const ReportGridTable = ({
             label="người thực hiện"
             onFill={() => quickFill(row.form, row.item, field)}
           >
-            {row.item.workers.length > 0 ||
-            row.item.requiredWorkerCount ? (
-              display
-            ) : undefined}
+            {row.item.workers.length > 0 || row.item.requiredWorkerCount
+              ? display
+              : undefined}
           </FillCell>
         );
       return field === "note" && !row.item.note ? (

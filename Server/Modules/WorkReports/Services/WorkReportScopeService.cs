@@ -55,6 +55,7 @@ public class WorkReportScopeService(
         IReadOnlyList<EngineerAssignmentPeriod> engineerHistory = [];
         var headTeamIds = new HashSet<int>();
         var headWorkshopIds = new HashSet<int>();
+        var memberOrgUnitIds = new HashSet<int>();
 
         // Mã quyền quyết định vai trò; phân công / sơ đồ tổ chức quyết định tổ, đội, xưởng nào
         if (employeeId is { } id && canSubmit)
@@ -69,6 +70,27 @@ public class WorkReportScopeService(
         {
             var tree = await orgTreeProvider.GetAsync(cancellationToken);
             var positions = await assignmentService.GetCurrentAssignmentsAsync([managerId], cancellationToken);
+            if (canAssignEngineers)
+            {
+                // assign-engineers không cần chức vụ trưởng/phó: chỉ phân công tổ/kíp, đội của chính mình
+                // = đơn vị có vị trí của mình trên sơ đồ (mọi chức vụ; bỏ cấp xưởng, nhà máy) + tổ/kíp đang phụ trách
+                foreach (var position in positions)
+                {
+                    var unit = tree.Get(position.OrgUnitId);
+                    if (unit is null || unit.ParentId is null || tree.GetWorkshop(unit.Id)?.Id == unit.Id)
+                    {
+                        continue;
+                    }
+
+                    memberOrgUnitIds.Add(unit.Id);
+                }
+
+                foreach (var period in engineerHistory.Where(x => x.IsActiveOn(Today)))
+                {
+                    memberOrgUnitIds.Add(period.OrgUnitId);
+                }
+            }
+
             foreach (var position in positions.Where(x => x.UnitRole is UnitRoles.Head or UnitRoles.Deputy))
             {
                 var unit = tree.Get(position.OrgUnitId);
@@ -103,6 +125,7 @@ public class WorkReportScopeService(
             EngineerHistory = engineerHistory,
             HeadTeamIds = headTeamIds,
             HeadWorkshopIds = headWorkshopIds,
+            MemberOrgUnitIds = memberOrgUnitIds,
             PlanRights = planRights,
             ReportRights = reportRights,
         };
@@ -217,15 +240,21 @@ public class WorkReportScopeService(
         var plan = RightsOf(isEngineer, inHeadScope, scope.PlanRights);
         var report = RightsOf(isEngineer, inHeadScope, scope.ReportRights);
         var canUnlock = scope.CanUnlock && inHeadScope;
-        // Kíp: chỉ quản đốc/phó phân công kỹ sư; tổ HC: thêm đội trưởng/phó của đội chứa tổ
-        var canAssignEngineers = scope.CanAssignEngineers && (isAdmin || isWorkshopHead || (isTeamHead && !isShift));
+        // Có quyền assign-engineers (02/12/2026): không cần là trưởng/phó, chỉ phân công tổ/kíp của mình (đang phụ trách,
+        // hoặc mình thuộc tổ/kíp đó trên sơ đồ) và các tổ trong đội mình thuộc; trưởng/phó: như cũ; configure: mọi xưởng
+        var isOwnUnit = scope.EngineerUnitIds.Contains(unit.Id)
+                        || scope.MemberOrgUnitIds.Contains(unit.OrgUnitId)
+                        || tree.GetAncestors(unit.OrgUnitId).Any(x => scope.MemberOrgUnitIds.Contains(x.Id));
+        var canAssignEngineers = scope.CanAssignEngineers
+                                 && (isAdmin || isWorkshopHead || isOwnUnit || (isTeamHead && !isShift));
         var hasGrantedRight = plan.Any || report.Any || canUnlock || canAssignEngineers;
 
         var role = isWorkshopHead && (isWorkshopManager || hasGrantedRight) ? WorkReportRoles.WorkshopManager
             : isTeamHead && (isTeamManager || hasGrantedRight) ? WorkReportRoles.TeamManager
             : isEngineer ? WorkReportRoles.Engineer
             : isAdmin ? WorkReportRoles.Admin
-            : scope.CanViewFactory || wasEngineer ? WorkReportRoles.Viewer
+            // Chỉ có quyền phân công kỹ sư ở tổ/kíp này: xem (để chọn người phụ trách), không thêm/sửa dòng
+            : scope.CanViewFactory || wasEngineer || canAssignEngineers ? WorkReportRoles.Viewer
             : WorkReportRoles.None;
 
         return new WorkReportUnitAccessDto

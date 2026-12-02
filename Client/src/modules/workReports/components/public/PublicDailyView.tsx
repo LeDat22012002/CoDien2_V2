@@ -110,6 +110,8 @@ export const PublicDailyView = () => {
   const [date, setDate] = useState<Dayjs>(() => dayjs());
   const [phase, setPhase] = useState<WorkReportPhase>("REPORT");
   const [workshopId, setWorkshopId] = useState<number>();
+  /** Lọc tổ/kíp (UnitId); rỗng = mọi tổ/kíp. Đổi xưởng thì bỏ lọc. */
+  const [unitIds, setUnitIds] = useState<number[]>([]);
 
   // Báo cáo: ngày đang chọn; kế hoạch: ngày kế tiếp
   const reportDate = date.format("YYYY-MM-DD");
@@ -128,9 +130,41 @@ export const PublicDailyView = () => {
   const planLabel = `${isToday ? "Kế hoạch ngày mai" : "Kế hoạch"} ${date.add(1, "day").format("DD/MM")}`;
 
   const workshops = query.data?.workshops ?? [];
-  const visibleWorkshops = workshopId
+  const workshopsOfFilter = workshopId
     ? workshops.filter((workshop) => workshop.workshopId === workshopId)
     : workshops;
+  // Tổ/kíp chọn được: của các xưởng đang xem, nhóm theo xưởng (theo thứ tự trên bảng)
+  const unitOptions = workshopsOfFilter
+    .map((workshop) => ({
+      label: workshop.workshopName,
+      title: workshop.workshopName,
+      options: workshop.grid.forms.map((form) => ({
+        value: form.unitId,
+        label: form.unitName,
+      })),
+    }))
+    .filter((group) => group.options.length > 0);
+  // Lọc tổ/kíp: chỉ còn form của tổ/kíp đã chọn, số việc tính lại; xưởng không còn tổ/kíp nào thì ẩn
+  const visibleWorkshops =
+    unitIds.length === 0
+      ? workshopsOfFilter
+      : workshopsOfFilter.flatMap((workshop) => {
+          const forms = workshop.grid.forms.filter((form) =>
+            unitIds.includes(form.unitId),
+          );
+          if (forms.length === 0) return [];
+          const itemCount = forms.reduce(
+            (sum, form) => sum + form.items.length,
+            0,
+          );
+          return [
+            {
+              ...workshop,
+              itemCount,
+              grid: { ...workshop.grid, forms },
+            } as typeof workshop,
+          ];
+        });
 
   // Theo dõi mọi xưởng công khai ở tuần của ngày báo cáo và tuần của ngày kế hoạch (2 tab đều tự cập nhật)
   const reportWeekId = reportQuery.data?.week?.id;
@@ -252,12 +286,27 @@ export const PublicDailyView = () => {
           allowClear
           placeholder="Tất cả xưởng"
           value={workshopId}
-          onChange={setWorkshopId}
+          onChange={(value?: number) => {
+            setWorkshopId(value);
+            setUnitIds([]);
+          }}
           options={workshops.map((workshop) => ({
             value: workshop.workshopId,
             label: workshop.workshopName,
           }))}
           className="w-full sm:w-72"
+        />
+        <Select
+          mode="multiple"
+          allowClear
+          aria-label="Lọc tổ/kíp"
+          placeholder="Tất cả tổ/kíp"
+          value={unitIds}
+          onChange={setUnitIds}
+          options={unitOptions}
+          optionFilterProp="label"
+          maxTagCount="responsive"
+          className="w-full sm:w-80"
         />
         <Tooltip title="Tải lại">
           <Button
