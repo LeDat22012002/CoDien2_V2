@@ -220,6 +220,7 @@ public class WorkReportUnitService(
 
         unitRepository.Add(unit);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        WeeklyFormService.MarkFormsChanged();
 
         // Tạo form cho tuần đang chạy (báo cáo chưa khóa) và tuần kế hoạch
         await weeklyFormService.SyncFormsAsync([unit.Id], cancellationToken);
@@ -268,6 +269,7 @@ public class WorkReportUnitService(
                 tree, unit.OrgUnitId, request.MemberOrgUnitIds, unit.MemberOrgUnitIds);
         }
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        WeeklyFormService.MarkFormsChanged();
 
         // Cập nhật tên / loại giờ công của form chưa khóa; bật lại → tạo form; ngừng → bỏ form trống tuần sau
         await weeklyFormService.SyncFormsAsync([id], cancellationToken);
@@ -326,6 +328,7 @@ public class WorkReportUnitService(
             unit.IsDeleted = true;
             await unitOfWork.SaveChangesAsync(ct);
         }, cancellationToken);
+        WeeklyFormService.MarkFormsChanged();
     }
 
     public async Task<WorkReportUnitDto> RestoreAsync(int id, CancellationToken cancellationToken)
@@ -353,6 +356,7 @@ public class WorkReportUnitService(
         unit.CodePrefix = WorkReportUnitPrefixes.MakeUnique(unit.CodePrefix, usedPrefixes);
         unit.SortOrder = (unitsInWorkshop.Count == 0 ? 0 : unitsInWorkshop.Max(x => x.SortOrder)) + SortOrderStep;
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        WeeklyFormService.MarkFormsChanged();
 
         await weeklyFormService.SyncFormsAsync([id], cancellationToken);
         return await GetByIdAsync(id, cancellationToken);

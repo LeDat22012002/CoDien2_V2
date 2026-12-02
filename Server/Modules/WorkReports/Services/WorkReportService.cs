@@ -36,7 +36,7 @@ public class WorkReportService(
         WorkReportGridRequest request, CancellationToken cancellationToken) =>
         formService.BuildGridAsync<WeeklyReportFormDto>(request, Phase, async contexts =>
         {
-            await planSync.SyncAsync(contexts, cancellationToken);
+            await planSync.SyncForReadAsync(contexts, cancellationToken);
 
             var items = await itemRepository.GetByFormIdsAsync(
                 contexts.Select(x => x.Form.Id).ToList(), cancellationToken);
@@ -96,7 +96,7 @@ public class WorkReportService(
 
     public async Task<WorkReportSummaryDto> GetSummaryAsync(WorkReportGridRequest request, CancellationToken cancellationToken)
     {
-        await planSync.SyncAsync(
+        await planSync.SyncForReadAsync(
             await formService.GetVisibleFormsAsync(request.WorkshopId, request.WeekId, Phase, request.UnitId, cancellationToken),
             cancellationToken);
 

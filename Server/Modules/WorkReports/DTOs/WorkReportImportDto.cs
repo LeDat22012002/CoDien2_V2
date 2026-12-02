@@ -141,6 +141,13 @@ public class WorkReportImportPreviewDto : WorkReportImportDataDto
 {
     public string WorkshopName { get; set; } = string.Empty;
     public string WeekLabel { get; set; } = string.Empty;
+
+    /// <summary>"Tuần 49 tháng 11 năm 2026" — như tiêu đề sheet Excel (màn xem trước dựng tiêu đề giống file).</summary>
+    public string WeekText { get; set; } = string.Empty;
+
+    /// <summary>Đầu mục (thứ tự như file): màn xem trước chèn dòng đầu mục "A · BT-LV1 – …" như sheet tổ/kíp.</summary>
+    public IReadOnlyList<WorkCategoryDto> Categories { get; set; } = [];
+
     public IReadOnlyList<WorkReportImportFormDto> Forms { get; set; } = [];
     public WorkReportImportCountsDto ItemCounts { get; set; } = new();
     public WorkReportImportCountsDto MaterialCounts { get; set; } = new();
@@ -156,6 +163,9 @@ public class WorkReportImportFormDto
     public int UnitId { get; set; }
     public string UnitName { get; set; } = string.Empty;
     public string SheetName { get; set; } = string.Empty;
+
+    /// <summary>I, II, III… theo thứ tự tổ/kíp trong xưởng (dòng tổ/kíp như file Excel).</summary>
+    public string? OrderLabel { get; set; }
 
     /// <summary>Người nhập đang được thêm / sửa dòng của tổ/kíp (form mở + có quyền).</summary>
     public bool CanImport { get; set; }

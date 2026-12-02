@@ -207,6 +207,8 @@ public class WorkWeekService(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Hạn đổi → tuần còn mở / đã khóa đổi theo: lần mở lưới sau tạo / cập nhật form theo hạn mới
+        WeeklyFormService.MarkFormsChanged();
 
         return await GetByIdAsync(id, request.WorkshopId, cancellationToken);
     }

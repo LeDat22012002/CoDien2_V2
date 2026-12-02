@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Server.Data;
 using Server.Modules.Employees.Services.Interfaces;
@@ -35,6 +36,25 @@ public class WeeklyFormService(
     private const string FormNotFoundMessage = "Không tìm thấy form báo cáo.";
     private const int EngineerNamesMaxLength = 500;
     private const int MaxUnlockDays = 30;
+
+    /// <summary>
+    /// Mở lưới / tổng hợp (03/12/2026): đồng bộ tổ/kíp theo sơ đồ + form (KTV, quân số, tên tổ…) của 1 (xưởng, tuần)
+    /// tối đa 1 lần trong khoảng này. Thay đổi trong module (tổ/kíp, KTV, cài đặt, hạn) gọi <see cref="MarkFormsChanged"/>
+    /// để áp ngay; thay đổi sơ đồ / phân công ở module khác áp sau tối đa khoảng này.
+    /// </summary>
+    private static readonly TimeSpan FormSyncFreshFor = TimeSpan.FromMinutes(3);
+
+    private static readonly ConcurrentDictionary<(int WorkshopId, int WeekId), (DateTime At, long Version)> FormSynced = new();
+
+    private static long _formSyncVersion;
+
+    /// <summary>Lần mở lưới / tổng hợp tiếp theo đồng bộ lại tổ/kíp + form (mọi xưởng, mọi tuần).</summary>
+    public static void MarkFormsChanged() => Interlocked.Increment(ref _formSyncVersion);
+
+    private static bool IsFormSyncFresh((int WorkshopId, int WeekId) key) =>
+        FormSynced.TryGetValue(key, out var synced)
+        && DateTime.UtcNow - synced.At < FormSyncFreshFor
+        && synced.Version == Interlocked.Read(ref _formSyncVersion);
 
     public async Task SyncFormsAsync(IReadOnlyCollection<int>? unitIds, CancellationToken cancellationToken)
     {
@@ -171,10 +191,15 @@ public class WeeklyFormService(
             throw new NotFoundException("Không tìm thấy xưởng.");
         }
 
-        // Tuần đang làm việc: tạo đơn vị cho tổ/kíp mới trên sơ đồ, tạo form còn thiếu cho đơn vị hiện thuộc xưởng
+        // Tuần đang làm việc: tạo đơn vị cho tổ/kíp mới trên sơ đồ, tạo form còn thiếu cho đơn vị hiện thuộc xưởng.
+        // Chỉ chạy lại sau FormSyncFreshFor hoặc khi đổi tổ/kíp, KTV, cài đặt, hạn (MarkFormsChanged)
         var currentMonday = WorkWeekCalculator.GetMonday(DateOnly.FromDateTime(DateTime.Now));
-        if (week.StartDate >= currentMonday.AddDays(-7) && week.StartDate <= currentMonday.AddDays(7))
+        var syncKey = (workshopId, weekId);
+        if (week.StartDate >= currentMonday.AddDays(-7) && week.StartDate <= currentMonday.AddDays(7)
+            && !IsFormSyncFresh(syncKey))
         {
+            var version = Interlocked.Read(ref _formSyncVersion);
+            var startedAt = DateTime.UtcNow;
             await unitSyncService.EnsureFromOrgChartAsync(workshopId, cancellationToken);
             var unitIdsInWorkshop = (await unitRepository.GetListAsync(includeInactive: false, cancellationToken))
                 .Where(x => tree.GetWorkshop(x.OrgUnitId)?.Id == workshopId)
@@ -184,6 +209,8 @@ public class WeeklyFormService(
             {
                 await SyncFormsAsync(unitIdsInWorkshop, cancellationToken);
             }
+
+            FormSynced[syncKey] = (startedAt, version);
         }
 
         var forms = (await formRepository.GetByWeekAndWorkshopAsync(weekId, workshopId, cancellationToken))

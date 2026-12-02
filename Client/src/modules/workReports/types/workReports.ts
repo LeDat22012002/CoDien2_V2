@@ -732,6 +732,8 @@ export interface WorkReportImportForm {
   unitId: number;
   unitName: string;
   sheetName: string;
+  /** I, II, III… (dòng tổ/kíp như file Excel). */
+  orderLabel?: string | null;
   canImport: boolean;
   message?: string | null;
   /** Lựa chọn cột (10) KTV phụ trách: kỹ sư được phân công tổ/kíp + người nhập. */
@@ -752,6 +754,10 @@ export interface WorkReportImportCounts {
 export interface WorkReportImportPreview extends WorkReportImportData {
   workshopName: string;
   weekLabel: string;
+  /** "Tuần 49 tháng 11 năm 2026" (tiêu đề sheet như file Excel). */
+  weekText?: string;
+  /** Đầu mục theo thứ tự file: dòng đầu mục "A · BT-LV1 – …". */
+  categories?: WorkCategory[];
   forms: WorkReportImportForm[];
   itemCounts: WorkReportImportCounts;
   materialCounts: WorkReportImportCounts;

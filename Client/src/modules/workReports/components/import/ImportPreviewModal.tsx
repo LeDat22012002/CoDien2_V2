@@ -13,6 +13,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  ConfigProvider,
   Input,
   Modal,
   Popconfirm,
@@ -26,16 +27,31 @@ import {
   Typography,
   type TableColumnsType,
 } from "antd";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { COLUMN_WIDTH } from "@/shared/constants/tableColumns";
+import type { ColumnType } from "antd/es/table";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { formatNumber } from "@/shared/utils/format";
 import { notify } from "@/shared/utils/notify";
 import { WHOLE_UNIT_LABEL } from "@/modules/workReports/constants/workReportOptions";
+import {
+  EXCEL_CATEGORY_ROW_CLASS,
+  EXCEL_COLORS,
+  EXCEL_SHEET_CLASS,
+  EXCEL_UNIT_ROW_CLASS,
+  SHEET_TABLE_THEME,
+} from "@/modules/workReports/constants/sheetTable";
 import { wholeGroupLabel } from "@/modules/workReports/utils/workReportUtils";
 import {
   useCommitWorkReportImport,
   useValidateWorkReportImport,
 } from "@/modules/workReports/hooks/useWorkReportQueries";
 import type {
+  WorkCategory,
   WorkReportImportCounts,
   WorkReportImportForm,
   WorkReportImportItemRow,
@@ -85,133 +101,336 @@ const STATUS_META: Record<
   },
 };
 
-/** Cột ô nhập: trường của dòng, tiêu đề (kèm số cột như file), độ rộng, ô nhiều dòng. */
-interface FieldDef<T> {
-  field: keyof T & string;
-  title: string;
-  width: number;
+/**
+ * Cột như file Excel (WorkReportExcelBuilder): số cột (n), tiêu đề tầng 1 / tầng 2, độ rộng (đơn vị ký tự Excel).
+ * Có field = ô nhập; computed = ô tự tính (nền xám như file): TT, Tổ thực hiện, Chênh lệch.
+ */
+interface SheetColumn<T> {
+  no: number;
+  /** Tiêu đề cột 1 tầng, hoặc tiêu đề nhóm khi có sub. */
+  group: string;
+  sub?: string;
+  excelWidth: number;
+  field?: keyof T & string;
+  computed?: "tt" | "unit" | "diff";
   multiline?: boolean;
-  /** Chỉ xem (vd KTV phụ trách). */
+  /** Chỉ xem. */
   readOnly?: boolean;
+  /** Căn trái như file (Hạng mục, Tổ thực hiện, Tên VT); còn lại căn giữa. */
+  left?: boolean;
 }
 
-const itemFields = (isPlan: boolean): FieldDef<WorkReportImportItemRow>[] => [
-  { field: "categoryCode", title: "Công việc (3)", width: COLUMN_WIDTH.code },
-  { field: "code", title: "Mã CV (4)", width: COLUMN_WIDTH.tag },
-  { field: "equipment", title: "Equipment (5)", width: COLUMN_WIDTH.tag },
+const STAFF_GROUP = "Nhân sự thực hiện (Người)";
+const MINUTES_GROUP = "Giờ công thực hiện (phút)";
+
+/** Độ rộng cột Excel (ký tự) → px. */
+const excelPx = (width: number) => Math.round(width * 7 + 10);
+
+const itemColumnsOf = (
+  isPlan: boolean,
+): SheetColumn<WorkReportImportItemRow>[] => [
+  { no: 1, group: "TT", excelWidth: 7, computed: "tt" },
   {
-    field: "description",
-    title: "Hạng mục (6)",
-    width: COLUMN_WIDTH.longText,
-    multiline: true,
+    no: 2,
+    group: "Tổ thực hiện",
+    excelWidth: 23.4,
+    computed: "unit",
+    left: true,
   },
-  { field: "dates", title: "Thời gian (7)", width: COLUMN_WIDTH.dateTime },
   {
+    no: 3,
+    group: "Công việc thực hiện",
+    excelWidth: 15.4,
+    field: "categoryCode",
+  },
+  { no: 4, group: "Mã công việc", excelWidth: 23, field: "code" },
+  { no: 5, group: "Equipment", excelWidth: 27.6, field: "equipment" },
+  {
+    no: 6,
+    group: "Hạng mục công việc",
+    excelWidth: 51.3,
+    field: "description",
+    multiline: true,
+    left: true,
+  },
+  { no: 7, group: "Ngày thực hiện", excelWidth: 17.7, field: "dates" },
+  {
+    no: 8,
+    group: STAFF_GROUP,
+    sub: "Số người thực hiện",
+    excelWidth: 10.3,
     field: "workerCount",
-    title: "Số người (8)",
-    width: COLUMN_WIDTH.short,
     // Kế hoạch: (9) trống thì gõ số người (chưa biết ai làm); có tên thì tự đếm (chỉ xem)
     readOnly: !isPlan,
   },
   {
+    no: 9,
+    group: STAFF_GROUP,
+    sub: "Tên người thực hiện",
+    excelWidth: 32.1,
     field: "workers",
-    title: "Người thực hiện (9)",
-    width: COLUMN_WIDTH.name,
     multiline: true,
   },
   {
+    no: 10,
+    group: STAFF_GROUP,
+    sub: "Tên KTV phụ trách",
+    excelWidth: 20.4,
     field: "engineers",
-    title: "KS phụ trách (10)",
-    width: COLUMN_WIDTH.name,
   },
-  { field: "plannedMinutes", title: "Giờ KH (11)", width: COLUMN_WIDTH.short },
   ...(isPlan
     ? ([
         // File mẫu phiên bản 3 (30/11/2026): kế hoạch thêm (12) GPLV, (13) 5S; Ghi chú thành (14)
-        { field: "workPermit", title: "GPLV (12)", width: COLUMN_WIDTH.short },
         {
+          no: 11,
+          group: MINUTES_GROUP,
+          sub: "Theo kế hoạch",
+          excelWidth: 31.1,
+          field: "plannedMinutes",
+        },
+        { no: 12, group: "GPLV", excelWidth: 12, field: "workPermit" },
+        {
+          no: 13,
+          group: "5S",
+          excelWidth: 22.6,
           field: "fiveS",
-          title: "5S (13)",
-          width: COLUMN_WIDTH.code,
           multiline: true,
         },
         {
+          no: 14,
+          group: "Ghi chú",
+          excelWidth: 37.4,
           field: "note",
-          title: "Ghi chú (14)",
-          width: COLUMN_WIDTH.text,
           multiline: true,
+          left: true,
         },
-      ] as FieldDef<WorkReportImportItemRow>[])
+      ] as SheetColumn<WorkReportImportItemRow>[])
     : ([
         {
+          no: 11,
+          group: MINUTES_GROUP,
+          sub: "Theo kế hoạch",
+          excelWidth: 11,
+          field: "plannedMinutes",
+        },
+        {
+          no: 12,
+          group: MINUTES_GROUP,
+          sub: "Theo thực tế",
+          excelWidth: 11,
           field: "actualMinutes",
-          title: "Thực tế (12)",
-          width: COLUMN_WIDTH.short,
         },
         {
+          no: 13,
+          group: MINUTES_GROUP,
+          sub: "Chênh lệch",
+          excelWidth: 11,
+          computed: "diff",
+        },
+        {
+          no: 14,
+          group: "Kết quả thực hiện thực tế (%)",
+          excelWidth: 15.4,
           field: "resultPercent",
-          title: "Kết quả % (14)",
-          width: COLUMN_WIDTH.short,
         },
-        { field: "workPermit", title: "GPLV (15)", width: COLUMN_WIDTH.short },
+        { no: 15, group: "GPLV", excelWidth: 12, field: "workPermit" },
         {
+          no: 16,
+          group: "5S",
+          excelWidth: 22.6,
           field: "fiveS",
-          title: "5S (16)",
-          width: COLUMN_WIDTH.code,
           multiline: true,
         },
         {
+          no: 17,
+          group:
+            "Diễn giải (Phương án, biện pháp xử lý, lý do chưa hoàn thành)",
+          excelWidth: 33.6,
           field: "explanation",
-          title: "Diễn giải (17)",
-          width: COLUMN_WIDTH.text,
           multiline: true,
+          left: true,
         },
         {
+          no: 18,
+          group: "Ghi chú",
+          excelWidth: 37.4,
           field: "note",
-          title: "Ghi chú (18)",
-          width: COLUMN_WIDTH.text,
           multiline: true,
+          left: true,
         },
-      ] as FieldDef<WorkReportImportItemRow>[])),
+      ] as SheetColumn<WorkReportImportItemRow>[])),
 ];
 
-const materialFields = (
+/**
+ * Sheet VẬT TƯ SỬ DỤNG: số cột như file. Cột KTV phụ trách của file không nhập lại (lấy theo dòng công việc) nên không
+ * hiện; các cột sau giữ đúng số (n) của file để đối chiếu.
+ */
+const materialColumnsOf = (
   isPlan: boolean,
-): FieldDef<WorkReportImportMaterialRow>[] => [
-  { field: "workItemCode", title: "Mã CV", width: COLUMN_WIDTH.tag },
-  { field: "materialCode", title: "Mã VT", width: COLUMN_WIDTH.code },
-  {
-    field: "materialName",
-    title: "Tên VT",
-    width: COLUMN_WIDTH.text,
-    multiline: true,
-  },
-  { field: "uom", title: "ĐVT", width: COLUMN_WIDTH.short },
-  {
-    field: "plannedQuantity",
-    title: isPlan ? "Số lượng" : "SL kế hoạch",
-    width: COLUMN_WIDTH.short,
-  },
-  ...(isPlan
-    ? []
-    : [
-        {
-          field: "actualQuantity",
-          title: "SL thực tế",
-          width: COLUMN_WIDTH.short,
-        } as FieldDef<WorkReportImportMaterialRow>,
-      ]),
-  {
-    field: "note",
-    title: "Ghi chú",
-    width: COLUMN_WIDTH.text,
-    multiline: true,
-  },
-  { field: "usageDate", title: "Ngày SD", width: COLUMN_WIDTH.date },
-  { field: "purposeCode", title: "Mục đích", width: COLUMN_WIDTH.code },
-];
+): SheetColumn<WorkReportImportMaterialRow>[] => {
+  const after = isPlan ? 7 : 8;
+  return [
+    { no: 1, group: "TT", excelWidth: 6.9, computed: "tt" },
+    {
+      no: 2,
+      group: "Mã công việc",
+      excelWidth: 25.3,
+      field: "workItemCode",
+    },
+    { no: 3, group: "Mã VT", excelWidth: 23.4, field: "materialCode" },
+    {
+      no: 4,
+      group: "Tên VT\n(Tên ngắn)",
+      excelWidth: 45,
+      field: "materialName",
+      multiline: true,
+      left: true,
+    },
+    { no: 5, group: "ĐVT", excelWidth: 10.4, field: "uom" },
+    {
+      no: 6,
+      group: isPlan ? "Số lượng" : "Số lượng kế hoạch",
+      excelWidth: 12,
+      field: "plannedQuantity",
+    },
+    ...(isPlan
+      ? []
+      : [
+          {
+            no: 7,
+            group: "Số lượng thực tế",
+            excelWidth: 12,
+            field: "actualQuantity",
+          } as SheetColumn<WorkReportImportMaterialRow>,
+        ]),
+    {
+      no: after + 1,
+      group: "Ghi chú",
+      excelWidth: 40,
+      field: "note",
+      multiline: true,
+      left: true,
+    },
+    {
+      no: after + 2,
+      group: "Ngày sử dụng",
+      excelWidth: 16.4,
+      field: "usageDate",
+    },
+    {
+      no: after + 3,
+      group: "Mục đích sử dụng",
+      excelWidth: 16,
+      field: "purposeCode",
+    },
+  ];
+};
 
-/** Giá trị ô người thực hiện → các mục đã chọn: "Cả tổ", "Cả tổ Lò cao 1, 2" (theo tổ gợi ý) hoặc từng tên. */
+/**
+ * Dòng hiển thị như sheet: dòng tổ/kíp (vàng), dòng đầu mục (xanh lá) — ô (1) nhãn I / A, ô (2) tên gộp tới hết bảng —
+ * rồi các dòng dữ liệu (TT đánh lại trong nhóm).
+ */
+type SheetRow<T> =
+  | { kind: "unit" | "category"; key: string; label: string; name: string }
+  | { kind: "data"; key: string; row: T; tt: number };
+
+const categoryKey = (code?: string | null) => (code ?? "").trim().toUpperCase();
+
+/** Sheet tổ/kíp: dòng tổ/kíp → từng đầu mục (thứ tự danh mục, như file) → dòng theo thứ tự hàng trong file. */
+const itemSheetRows = (
+  rows: WorkReportImportItemRow[],
+  form: WorkReportImportForm,
+  categories: WorkCategory[],
+): SheetRow<WorkReportImportItemRow>[] => {
+  if (rows.length === 0) return [];
+  const byCategory = new Map<string, WorkReportImportItemRow[]>();
+  [...rows]
+    .sort((a, b) => a.sheetRow - b.sheetRow)
+    .forEach((row) => {
+      const key = categoryKey(row.categoryCode || row.webValues.categoryCode);
+      byCategory.set(key, [...(byCategory.get(key) ?? []), row]);
+    });
+
+  const result: SheetRow<WorkReportImportItemRow>[] = [
+    {
+      kind: "unit",
+      key: `unit-${form.formId}`,
+      label: form.orderLabel ?? "",
+      name: form.unitName,
+    },
+  ];
+  const pushGroup = (
+    key: string,
+    label: string,
+    name: string,
+    groupRows: WorkReportImportItemRow[],
+  ) => {
+    result.push({ kind: "category", key: `cat-${form.formId}-${key}`, label, name });
+    groupRows.forEach((row, index) =>
+      result.push({ kind: "data", key: row.key, row, tt: index + 1 }),
+    );
+  };
+
+  categories.forEach((category) => {
+    const key = categoryKey(category.code);
+    const groupRows = byCategory.get(key);
+    if (!groupRows) return;
+    pushGroup(key, category.groupLetter, category.name, groupRows);
+    byCategory.delete(key);
+  });
+  // Mã đầu mục không có trong danh mục (lỗi ở ô (3)) / chưa chọn: nhóm riêng cuối sheet
+  byCategory.forEach((groupRows, key) =>
+    pushGroup(
+      key || "none",
+      "?",
+      key ? `Đầu mục "${key}" (không có trong danh mục)` : "Chưa chọn đầu mục",
+      groupRows,
+    ),
+  );
+  return result;
+};
+
+/** Sheet vật tư: mỗi tổ/kíp 1 dòng vàng rồi vật tư của tổ (TT đánh lại trong tổ). */
+const materialSheetRows = (
+  rows: WorkReportImportMaterialRow[],
+  forms: WorkReportImportForm[],
+): SheetRow<WorkReportImportMaterialRow>[] => {
+  const result: SheetRow<WorkReportImportMaterialRow>[] = [];
+  const formIds = [
+    ...forms.map((form) => form.formId),
+    ...rows.map((row) => row.formId),
+  ];
+  [...new Set(formIds)].forEach((formId) => {
+    const unitRows = rows
+      .filter((row) => row.formId === formId)
+      .sort((a, b) => a.sheetRow - b.sheetRow);
+    if (unitRows.length === 0) return;
+    const form = forms.find((x) => x.formId === formId);
+    result.push({
+      kind: "unit",
+      key: `unit-${formId}`,
+      label: form?.orderLabel ?? "",
+      name: form?.unitName ?? unitRows[0].sheetName,
+    });
+    unitRows.forEach((row, index) =>
+      result.push({ kind: "data", key: row.key, row, tt: index + 1 }),
+    );
+  });
+  return result;
+};
+
+/** Số trong ô (vd "1.285", "1285,5", "450") → số; trống / sai → undefined. */
+const parseCellNumber = (text?: string | null) => {
+  const raw = (text ?? "").replace(/\s/g, "");
+  if (!raw) return undefined;
+  const normalized = /^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(raw)
+    ? raw.replace(/\./g, "").replace(",", ".")
+    : raw.replace(",", ".");
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : undefined;
+};
+
+/** Giá trị ô (chuỗi) → các mục đã chọn: "Cả tổ", "Cả tổ Lò cao 1, 2" (theo tổ gợi ý) hoặc từng tên. */
 const workerValues = (text: string, form?: WorkReportImportForm) => {
   const value = text.trim();
   if (!value) return [];
@@ -255,7 +474,7 @@ const dateRangeOf = (text?: string | null): [string, string] | undefined => {
   return found.length > 0 ? [found[0], found[found.length - 1]] : undefined;
 };
 
-/** Báo cáo: họ tên nhân viên tổ/kíp vắng (tab Nhân sự tổ) trong ngày của dòng → tô đỏ ở ô (9). */
+/** Báo cáo: họ tên nhân viên tổ/kíp vắng (tab Nhân sự tổ) trong ngày của dòng → chữ đỏ ở ô (9). */
 const absentNamesOf = (
   form: WorkReportImportForm | undefined,
   dates: string | null | undefined,
@@ -296,6 +515,17 @@ const countText = (counts: WorkReportImportCounts) =>
     .filter(Boolean)
     .join(" · ") || "Không có dòng";
 
+/** Ô chú thích màu (như ô Excel). */
+const LegendSwatch = ({ style, label }: { style: CSSProperties; label: string }) => (
+  <span className="inline-flex items-center gap-1">
+    <span
+      className="inline-block h-3.5 w-5 border border-solid"
+      style={{ borderColor: EXCEL_COLORS.border, ...style }}
+    />
+    {label}
+  </span>
+);
+
 interface ImportPreviewModalProps {
   /** Kết quả xem trước lần đầu (đổi file → component được dựng lại bằng key). */
   preview: WorkReportImportPreview;
@@ -303,10 +533,12 @@ interface ImportPreviewModalProps {
 }
 
 /**
- * Bước 3–4 nhập Excel: xem trước từng tổ/kíp (tab) + Vật tư. Ô khác web tô xanh (rê chuột: giá trị web), ô lỗi viền đỏ,
- * ô chỉ xem (dòng báo cáo lấy từ kế hoạch: cột (3)–(11)) chữ xám không sửa được. Sửa trực tiếp ô → tự kiểm tra lại
- * sau 600ms ngừng gõ (không có nút). Dòng mới: nút xóa khỏi lần nhập; dòng có sẵn: Bỏ qua.
- * Từng dòng: Bỏ qua; dòng xung đột (web sửa sau khi tải file): Ghi đè. Lưu: chỉ dòng mới / sửa hợp lệ, 1 lần (lỗi giữa
+ * Bước 3–4 nhập Excel: xem trước theo bố cục file Excel (03/12/2026) — mỗi tổ/kíp 1 sheet (tab dưới như Excel) + VẬT TƯ:
+ * tiêu đề sheet, tiêu đề cột 2 tầng nền xanh + hàng số cột (1)…(n), dòng tổ/kíp vàng, dòng đầu mục xanh lá, ô tự tính /
+ * theo kế hoạch nền xám, ô phẳng (không khung) như ô Excel.
+ * Ô khác web nền xanh nhạt (rê chuột: giá trị web), ô lỗi viền đỏ, ô chỉ xem (dòng báo cáo lấy từ kế hoạch: cột
+ * (3)–(11)) không sửa được. Sửa trực tiếp ô → tự kiểm tra lại sau 600ms ngừng gõ. Dòng mới: nút xóa khỏi lần nhập;
+ * dòng có sẵn: Bỏ qua; dòng xung đột (web sửa sau khi tải file): Ghi đè. Lưu: chỉ dòng mới / sửa hợp lệ, 1 lần (lỗi giữa
  * chừng thì không lưu gì).
  */
 export const ImportPreviewModal = ({
@@ -317,7 +549,8 @@ export const ImportPreviewModal = ({
   const [data, setData] = useState(preview);
   /** Đã sửa sau lần kiểm tra gần nhất (trạng thái / lỗi đang hiện có thể chưa đúng). */
   const [isDirty, setIsDirty] = useState(false);
-  const [filter, setFilter] = useState<"noteworthy" | "all">("noteworthy");
+  // Mặc định xem đủ sheet như file; "Thay đổi / lỗi" để rà nhanh
+  const [filter, setFilter] = useState<"noteworthy" | "all">("all");
   const validateMutation = useValidateWorkReportImport();
   const commitMutation = useCommitWorkReportImport();
   const isPlan = data.phase === "PLAN";
@@ -488,15 +721,17 @@ export const ImportPreviewModal = ({
     });
   };
 
-  /** Ô nhập: chỉ xem / đã bỏ qua → chữ; còn lại ô sửa được (đổi so với web: nền xanh, lỗi: viền đỏ + lời nhắn). */
-  const renderCell = <T extends WorkReportImportRowBase>(
+  /**
+   * Trạng thái 1 ô nhập: giá trị đang hiện (ô chỉ xem: giá trị web sẽ giữ), lỗi, khác web, chỉ xem.
+   * (8) Số người: đếm tên ở (9); (9) trống thì số người nhập tay (kế hoạch).
+   */
+  const cellState = <T extends WorkReportImportRowBase>(
     row: T,
-    def: FieldDef<T>,
-    onChange: (value: string) => void,
+    def: SheetColumn<T>,
   ) => {
-    // (8) Số người: đếm tên ở (9); (9) trống thì số người nhập tay (kế hoạch)
+    const field = def.field!;
     const namedCount =
-      def.field === "workerCount"
+      field === "workerCount"
         ? countWorkers(
             workerValues(
               ((row as unknown as WorkReportImportItemRow).workers ?? "") ||
@@ -506,48 +741,107 @@ export const ImportPreviewModal = ({
             formOf(row.formId),
           )
         : 0;
-    const value =
-      def.field === "workerCount" && namedCount > 0
+    const raw =
+      field === "workerCount" && namedCount > 0
         ? String(namedCount)
-        : ((row[def.field] as string | null | undefined) ?? "");
-    const web = row.webValues[def.field];
-    const errors = row.errors[def.field];
-    const isChanged = row.changedFields.includes(def.field);
+        : ((row[field] as string | null | undefined) ?? "");
+    const web = row.webValues[field];
+    const isFieldLocked = row.lockedFields.includes(field);
     const isLocked =
-      def.readOnly ||
-      (def.field === "workerCount" && namedCount > 0) ||
-      row.lockedFields.includes(def.field) ||
+      !!def.readOnly ||
+      (field === "workerCount" && namedCount > 0) ||
+      isFieldLocked ||
       row.skip;
+    return {
+      value: raw,
+      /** Ô chỉ xem: giá trị sẽ giữ (web), file trống thì cũng là web. */
+      shown: (isFieldLocked ? web : raw) || raw || web || "",
+      web,
+      errors: row.errors[field],
+      isChanged: row.changedFields.includes(field),
+      isFieldLocked,
+      isLocked,
+    };
+  };
+
+  /** Nền / viền ô dữ liệu như Excel: xám = tự tính / chỉ xem, xanh nhạt = khác web, viền đỏ = lỗi. */
+  const cellStyle = <T extends WorkReportImportRowBase>(
+    row: T,
+    def: SheetColumn<T>,
+  ): CSSProperties | undefined => {
+    if (def.computed) return { background: EXCEL_COLORS.computed };
+    const state = cellState(row, def);
+    return {
+      background: state.errors
+        ? undefined
+        : state.isChanged
+          ? EXCEL_COLORS.changed
+          : state.isLocked
+            ? EXCEL_COLORS.computed
+            : undefined,
+      boxShadow: state.errors
+        ? `inset 0 0 0 2px ${EXCEL_COLORS.red}`
+        : undefined,
+    };
+  };
+
+  /** Ô tự tính: TT, Tổ thực hiện, (13) Chênh lệch = kế hoạch − thực tế (âm = vượt giờ kế hoạch: chữ đỏ như file). */
+  const renderComputed = <T extends WorkReportImportRowBase>(
+    record: Extract<SheetRow<T>, { kind: "data" }>,
+    def: SheetColumn<T>,
+  ) => {
+    if (def.computed === "tt") return record.tt;
+    if (def.computed === "unit") return formOf(record.row.formId)?.unitName;
+    const item = record.row as unknown as WorkReportImportItemRow;
+    const shown = (field: "plannedMinutes" | "actualMinutes") =>
+      item.lockedFields.includes(field)
+        ? item.webValues[field] || item[field]
+        : item[field];
+    const planned = parseCellNumber(shown("plannedMinutes"));
+    const actual = parseCellNumber(shown("actualMinutes"));
+    if (planned === undefined || actual === undefined) return null;
+    const diff = planned - actual;
+    return (
+      <span style={diff < 0 ? { color: EXCEL_COLORS.red } : undefined}>
+        {formatNumber(diff, 2)}
+      </span>
+    );
+  };
+
+  /** Ô nhập như ô Excel: chỉ xem / đã bỏ qua → chữ; còn lại ô phẳng (không khung) sửa được. */
+  const renderCell = <T extends WorkReportImportRowBase>(
+    row: T,
+    def: SheetColumn<T>,
+    onChange: (value: string) => void,
+  ) => {
+    const state = cellState(row, def);
+    const align = def.left ? "text-left" : "text-center";
     const tooltip = [
-      isChanged && `Trên web: ${web || "(trống)"}`,
-      row.lockedFields.includes(def.field) &&
+      state.isChanged && `Trên web: ${state.web || "(trống)"}`,
+      state.isFieldLocked &&
         !def.readOnly &&
         "Chỉ xem: giữ như web (sửa trong file bị bỏ qua)",
     ]
       .filter(Boolean)
       .join(" · ");
 
-    const content = isLocked ? (
-      <Typography.Text
-        type="secondary"
-        className="whitespace-pre-line wrap-break-word"
-      >
-        {/* Ô chỉ xem: hiện giá trị sẽ giữ (web), file trống thì cũng là web */}
-        {(row.lockedFields.includes(def.field) ? web : value) || value || "—"}
-      </Typography.Text>
+    const content = state.isLocked ? (
+      <div className={`whitespace-pre-line wrap-break-word ${align}`}>
+        {state.shown}
+      </div>
     ) : def.field === "workers" ? (
       // Người thực hiện như trên lưới: "Cả tổ" và người lẻ loại trừ nhau; gõ tên ngoài danh sách = tên tự do.
-      // Báo cáo: người vắng ngày của dòng chữ đỏ; dòng lấy từ kế hoạch chỉ đổi người (không "Cả tổ")
+      // Báo cáo: người vắng ngày của dòng chữ đỏ (như file); dòng lấy từ kế hoạch chỉ đổi người (không "Cả tổ")
       <Select
         mode="tags"
-        aria-label={def.title}
+        variant="borderless"
+        aria-label={def.sub ?? def.group}
         className="w-full"
         placeholder="Chọn hoặc gõ tên"
-        value={workerValues(value, formOf(row.formId))}
-        status={errors ? "error" : undefined}
+        value={workerValues(state.value, formOf(row.formId))}
         options={workerOptionsOf(
           row.formId,
-          workerValues(value, formOf(row.formId)),
+          workerValues(state.value, formOf(row.formId)),
           !isPlan && row.lockedFields.includes("plannedMinutes"),
         )}
         tagRender={({ label, value: tagValue, closable, onClose }) => {
@@ -560,22 +854,28 @@ export const ImportPreviewModal = ({
             <Tag
               closable={closable}
               onClose={onClose}
-              color={absent ? "error" : undefined}
-              title={absent ? "Vắng ngày này (tab Nhân sự tổ): đổi người khác" : undefined}
+              title={
+                absent
+                  ? "Vắng ngày này (tab Nhân sự tổ): đổi người khác"
+                  : undefined
+              }
+              style={
+                absent
+                  ? { color: EXCEL_COLORS.red, borderColor: EXCEL_COLORS.red }
+                  : undefined
+              }
               className="me-1"
             >
               {label}
-              {absent && " (vắng)"}
             </Tag>
           );
         }}
         onChange={(next: string[]) => {
+          const current = workerValues(state.value, formOf(row.formId));
           const isWhole = (item: string) =>
             item === WHOLE_UNIT_LABEL ||
             groupLabels(formOf(row.formId)).includes(item);
-          const added = next.find(
-            (item) => !workerValues(value, formOf(row.formId)).includes(item),
-          );
+          const added = next.find((item) => !current.includes(item));
           const kept =
             added === undefined
               ? next
@@ -593,62 +893,142 @@ export const ImportPreviewModal = ({
       // KTV: chọn nhiều trong kỹ sư được phân công tổ/kíp + người nhập; trống = người nhập file
       <Select
         mode="multiple"
-        aria-label={def.title}
+        variant="borderless"
+        aria-label={def.sub ?? def.group}
         className="w-full"
         placeholder="Người nhập"
-        value={splitNames(value)}
-        status={errors ? "error" : undefined}
-        options={engineerOptionsOf(row.formId, splitNames(value))}
+        value={splitNames(state.value)}
+        options={engineerOptionsOf(row.formId, splitNames(state.value))}
         onChange={(names: string[]) => onChange(names.join(", "))}
       />
     ) : def.multiline ? (
       <Input.TextArea
-        aria-label={def.title}
-        value={value}
-        status={errors ? "error" : undefined}
+        variant="borderless"
+        aria-label={def.sub ?? def.group}
+        value={state.value}
+        className={`!px-0 ${align}`}
         autoSize={{ minRows: 1, maxRows: 4 }}
         onChange={(event) => onChange(event.target.value)}
       />
     ) : (
       <Input
-        aria-label={def.title}
-        value={value}
-        status={errors ? "error" : undefined}
+        variant="borderless"
+        aria-label={def.sub ?? def.group}
+        value={state.value}
+        className={`!px-0 ${align}`}
         onChange={(event) => onChange(event.target.value)}
       />
     );
 
     return (
       <Tooltip title={tooltip || undefined}>
-        <div
-          className={
-            isChanged
-              ? "-m-1 rounded bg-primary/10 p-1 ring-1 ring-primary/40"
-              : undefined
-          }
-        >
+        <div>
           {content}
-          {errors && (
-            <div className="mt-0.5 text-xs text-error">{errors.join(" ")}</div>
+          {state.errors && (
+            <div className="mt-0.5 text-left text-xs text-error">
+              {state.errors.join(" ")}
+            </div>
           )}
         </div>
       </Tooltip>
     );
   };
 
-  /** Cột đầu: hàng trong file (ghim trái). */
-  const leadingColumns = <
+  /**
+   * Cột như file: tiêu đề 2 tầng (nhóm gộp ngang; cột 1 tầng gộp dọc) + hàng số cột (n) nghiêng. Dòng tổ/kíp / đầu mục:
+   * ô (1) nhãn, ô (2) tên gộp tới cột cuối.
+   */
+  const sheetColumns = <T extends WorkReportImportRowBase>(
+    defs: SheetColumn<T>[],
+    onChange: (key: string, patch: Partial<T>) => void,
+  ): TableColumnsType<SheetRow<T>> => {
+    const leaf = (def: SheetColumn<T>, index: number): ColumnType<SheetRow<T>> => ({
+      key: `c${def.no}`,
+      title: `(${def.no})`,
+      width: excelPx(def.excelWidth),
+      align: def.left ? "left" : "center",
+      onHeaderCell: () => ({ className: "!py-0.5 !text-[11px] italic" }),
+      onCell: (record) =>
+        record.kind !== "data"
+          ? {
+              colSpan: index === 0 ? 1 : index === 1 ? defs.length - 1 : 0,
+              className: index === 1 ? "!text-left" : undefined,
+            }
+          : { style: cellStyle(record.row, def) },
+      render: (_, record) => {
+        if (record.kind !== "data")
+          return index === 0 ? record.label : index === 1 ? record.name : null;
+        if (def.computed) return renderComputed(record, def);
+        return renderCell(record.row, def, (value) =>
+          onChange(record.row.key, { [def.field!]: value } as Partial<T>),
+        );
+      },
+    });
+
+    const hasSub = defs.some((def) => def.sub);
+    const result: TableColumnsType<SheetRow<T>> = [];
+    let index = 0;
+    while (index < defs.length) {
+      const def = defs[index];
+      if (!def.sub) {
+        const column = leaf(def, index);
+        result.push(
+          hasSub
+            ? {
+                // Cột 1 tầng: tiêu đề gộp 2 hàng (hàng nhóm + hàng tầng 2), hàng tầng 2 của cột này ẩn
+                key: `g${def.no}`,
+                title: def.group,
+                onHeaderCell: () => ({ rowSpan: 2 }),
+                children: [
+                  {
+                    key: `s${def.no}`,
+                    title: null,
+                    onHeaderCell: () => ({ rowSpan: 0 }),
+                    children: [column],
+                  },
+                ],
+              }
+            : { key: `g${def.no}`, title: def.group, children: [column] },
+        );
+        index++;
+        continue;
+      }
+
+      const start = index;
+      const groupDefs: SheetColumn<T>[] = [];
+      while (
+        index < defs.length &&
+        defs[index].sub &&
+        defs[index].group === def.group
+      ) {
+        groupDefs.push(defs[index]);
+        index++;
+      }
+      result.push({
+        key: `g${def.no}`,
+        title: def.group,
+        children: groupDefs.map((groupDef, offset) => ({
+          key: `s${groupDef.no}`,
+          title: groupDef.sub,
+          children: [leaf(groupDef, start + offset)],
+        })),
+      });
+    }
+    return result;
+  };
+
+  /** Cột đầu: hàng trong file (ghim trái, nền xám như số hàng của Excel). */
+  const rowNumberColumn = <
     T extends WorkReportImportRowBase,
-  >(): TableColumnsType<T> => [
-    {
-      title: "Hàng",
-      key: "sheetRow",
-      width: COLUMN_WIDTH.index,
-      fixed: "left",
-      align: "center",
-      render: (_, row) => row.sheetRow,
-    },
-  ];
+  >(): TableColumnsType<SheetRow<T>>[number] => ({
+    title: "Hàng",
+    key: "sheetRow",
+    width: 56,
+    fixed: "left",
+    align: "center",
+    onCell: () => ({ style: { background: EXCEL_COLORS.computed } }),
+    render: (_, record) => (record.kind === "data" ? record.row.sheetRow : null),
+  });
 
   /**
    * Cột cuối (ghim phải): trạng thái (tích xanh / X đỏ / ! cam / – xám, rê chuột xem lý do, cảnh báo) và lựa chọn:
@@ -657,13 +1037,15 @@ export const ImportPreviewModal = ({
   const statusColumn = <T extends WorkReportImportRowBase>(
     patch: (key: string, value: Partial<T>) => void,
     remove: (key: string) => void,
-  ): TableColumnsType<T>[number] => ({
+  ): TableColumnsType<SheetRow<T>>[number] => ({
     title: "Trạng thái",
     key: "status",
-    width: COLUMN_WIDTH.tag,
+    width: 120,
     fixed: "right",
     align: "center",
-    render: (_, row) => {
+    render: (_, record) => {
+      if (record.kind !== "data") return null;
+      const row = record.row;
       const meta = STATUS_META[row.status] ?? STATUS_META.UNCHANGED;
       const errorText = Object.values(row.errors).flat();
       const notes = [
@@ -743,47 +1125,25 @@ export const ImportPreviewModal = ({
     },
   });
 
-  const itemColumns: TableColumnsType<WorkReportImportItemRow> = [
-    ...leadingColumns<WorkReportImportItemRow>(),
-    ...itemFields(isPlan).map((def) => ({
-      title: def.title,
-      key: def.field,
-      width: def.width,
-      render: (_: unknown, row: WorkReportImportItemRow) =>
-        renderCell(row, def, (value) =>
-          patchItem(row.key, { [def.field]: value }),
-        ),
-    })),
+  const itemDefs = itemColumnsOf(isPlan);
+  const itemColumns: TableColumnsType<SheetRow<WorkReportImportItemRow>> = [
+    rowNumberColumn<WorkReportImportItemRow>(),
+    ...sheetColumns(itemDefs, patchItem),
     statusColumn<WorkReportImportItemRow>(patchItem, removeItem),
   ];
 
-  const materialColumns: TableColumnsType<WorkReportImportMaterialRow> = [
-    ...leadingColumns<WorkReportImportMaterialRow>(),
-    {
-      title: "Tổ/kíp",
-      key: "unit",
-      width: COLUMN_WIDTH.text,
-      render: (_: unknown, row: WorkReportImportMaterialRow) =>
-        data.forms.find((form) => form.formId === row.formId)?.unitName,
-    },
-    ...materialFields(isPlan).map((def) => ({
-      title: def.title,
-      key: def.field,
-      width: def.width,
-      render: (_: unknown, row: WorkReportImportMaterialRow) =>
-        renderCell(row, def, (value) =>
-          patchMaterial(row.key, { [def.field]: value }),
-        ),
-    })),
+  const materialDefs = materialColumnsOf(isPlan);
+  const materialColumns: TableColumnsType<
+    SheetRow<WorkReportImportMaterialRow>
+  > = [
+    rowNumberColumn<WorkReportImportMaterialRow>(),
+    ...sheetColumns(materialDefs, patchMaterial),
     statusColumn<WorkReportImportMaterialRow>(patchMaterial, removeMaterial),
   ];
 
-  const scrollX = (columns: TableColumnsType<never>) =>
-    columns.reduce(
-      (total, column) =>
-        total + (typeof column.width === "number" ? column.width : 0),
-      0,
-    );
+  /** Rộng bảng = cột Hàng + các cột như file + Trạng thái. */
+  const scrollX = (defs: SheetColumn<never>[]) =>
+    56 + 120 + defs.reduce((total, def) => total + excelPx(def.excelWidth), 0);
 
   const visible = <T extends WorkReportImportRowBase>(rows: T[]) =>
     filter === "all" ? rows : rows.filter(isNoteworthy);
@@ -792,53 +1152,76 @@ export const ImportPreviewModal = ({
     rows.filter((row) => row.status === "ERROR" || row.status === "CONFLICT")
       .length;
 
-  const table = <T extends WorkReportImportRowBase>(
-    rows: T[],
-    columns: TableColumnsType<T>,
+  const weekText = data.weekText ?? data.weekLabel;
+
+  /** Bảng 1 sheet: tiêu đề sheet in hoa (như dòng 1 của file), dòng nhóm tô màu như file. */
+  const sheetTable = <T extends WorkReportImportRowBase>(
+    title: string,
+    rows: SheetRow<T>[],
+    columns: TableColumnsType<SheetRow<T>>,
+    width: number,
     empty: string,
   ) => (
-    <Table<T>
-      rowKey="key"
-      size="small"
-      bordered
-      columns={columns}
-      dataSource={visible(rows)}
-      pagination={false}
-      tableLayout="fixed"
-      scroll={{ x: scrollX(columns as TableColumnsType<never>), y: "52vh" }}
-      rowClassName={(row) =>
-        row.skip || row.status === "SKIPPED" ? "opacity-60" : ""
-      }
-      locale={{ emptyText: empty }}
-    />
+    <ConfigProvider theme={SHEET_TABLE_THEME}>
+      <Table<SheetRow<T>>
+        rowKey="key"
+        size="small"
+        bordered
+        className={EXCEL_SHEET_CLASS}
+        title={() => (
+          <div className="text-center text-base font-bold uppercase">
+            {title}
+          </div>
+        )}
+        columns={columns}
+        dataSource={rows}
+        pagination={false}
+        tableLayout="fixed"
+        scroll={{ x: width, y: "calc(100vh - 380px)" }}
+        rowClassName={(record) => {
+          if (record.kind !== "data")
+            return record.kind === "unit"
+              ? EXCEL_UNIT_ROW_CLASS
+              : EXCEL_CATEGORY_ROW_CLASS;
+          return record.row.skip || record.row.status === "SKIPPED"
+            ? "opacity-60"
+            : "";
+        }}
+        locale={{ emptyText: empty }}
+      />
+    </ConfigProvider>
   );
 
+  const unitTabs = data.forms.map((form) => {
+    const rows = data.items.filter((row) => row.formId === form.formId);
+    return {
+      key: `form-${form.formId}`,
+      label: (
+        <Badge count={problemCount(rows)} size="small" offset={[8, -2]}>
+          <span>{form.sheetName}</span>
+        </Badge>
+      ),
+      children: (
+        <Space orientation="vertical" size={8} className="w-full">
+          {form.message && (
+            <Alert type="warning" showIcon title={form.message} />
+          )}
+          {sheetTable(
+            `${isPlan ? "Kế hoạch công việc tuần tiếp theo" : "Báo cáo công việc"} – ${form.unitName} – ${data.workshopName} – ${weekText}`,
+            itemSheetRows(visible(rows), form, data.categories ?? []),
+            itemColumns,
+            scrollX(itemDefs as SheetColumn<never>[]),
+            filter === "all"
+              ? "Tổ/kíp này không có dòng nào trong file."
+              : 'Không có dòng thay đổi / lỗi (chọn "Tất cả" để xem mọi dòng).',
+          )}
+        </Space>
+      ),
+    };
+  });
+
+  // Thứ tự tab như file: VẬT TƯ SỬ DỤNG rồi các tổ/kíp; mở sẵn tổ/kíp đầu tiên
   const tabs = [
-    ...data.forms.map((form) => {
-      const rows = data.items.filter((row) => row.formId === form.formId);
-      return {
-        key: `form-${form.formId}`,
-        label: (
-          <Badge count={problemCount(rows)} size="small" offset={[8, -2]}>
-            <span>{form.sheetName}</span>
-          </Badge>
-        ),
-        children: (
-          <Space orientation="vertical" size={8} className="w-full">
-            {form.message && (
-              <Alert type="warning" showIcon title={form.message} />
-            )}
-            {table(
-              rows,
-              itemColumns,
-              filter === "all"
-                ? "Tổ/kíp này không có dòng nào trong file."
-                : 'Không có dòng thay đổi / lỗi (chọn "Tất cả" để xem mọi dòng).',
-            )}
-          </Space>
-        ),
-      };
-    }),
     {
       key: "materials",
       label: (
@@ -847,25 +1230,28 @@ export const ImportPreviewModal = ({
           size="small"
           offset={[8, -2]}
         >
-          <span>Vật tư</span>
+          <span>VẬT TƯ SỬ DỤNG</span>
         </Badge>
       ),
-      children: table(
-        data.materials,
+      children: sheetTable(
+        `${isPlan ? "Thống kê vật tư sử dụng tuần tiếp theo" : "Báo cáo vật tư sử dụng"} – ${data.workshopName} – ${weekText}`,
+        materialSheetRows(visible(data.materials), data.forms),
         materialColumns,
+        scrollX(materialDefs as SheetColumn<never>[]),
         filter === "all"
           ? "File không có vật tư."
           : "Không có vật tư thay đổi / lỗi.",
       ),
     },
+    ...unitTabs,
   ];
 
   return (
     <Modal
       open
       title={`Xem trước nhập Excel ${isPlan ? "kế hoạch" : "báo cáo"} – ${data.workshopName}`}
-      width="min(1600px, 96vw)"
-      style={{ top: 16 }}
+      width="100vw"
+      style={{ top: 0, maxWidth: "100vw", paddingBottom: 0 }}
       onCancel={isBusy ? undefined : onClose}
       maskClosable={false}
       destroyOnHidden
@@ -900,25 +1286,43 @@ export const ImportPreviewModal = ({
             value={filter}
             onChange={(value) => setFilter(value as typeof filter)}
             options={[
-              { label: "Thay đổi / lỗi", value: "noteworthy" },
               { label: "Tất cả", value: "all" },
+              { label: "Thay đổi / lỗi", value: "noteworthy" },
             ]}
           />
         </div>
-        <Typography.Text type="secondary">
-          Công việc: {countText(data.itemCounts)}. Vật tư:{" "}
-          {countText(data.materialCounts)}.
-        </Typography.Text>
-        {(isDirty || validateMutation.isPending) && (
-          <Typography.Text
-            type="secondary"
-            className="text-xs"
-            aria-live="polite"
-          >
-            <LoadingOutlined /> Đang kiểm tra lại…
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <Typography.Text type="secondary">
+            Công việc: {countText(data.itemCounts)}. Vật tư:{" "}
+            {countText(data.materialCounts)}.
+            {(isDirty || validateMutation.isPending) && (
+              <span className="ms-2 text-xs" aria-live="polite">
+                <LoadingOutlined /> Đang kiểm tra lại…
+              </span>
+            )}
           </Typography.Text>
-        )}
-        <Tabs items={tabs} />
+          <Typography.Text type="secondary" className="flex flex-wrap gap-x-3 text-xs">
+            <LegendSwatch
+              style={{ background: EXCEL_COLORS.computed }}
+              label="Tự tính / theo kế hoạch"
+            />
+            <LegendSwatch
+              style={{ background: EXCEL_COLORS.changed }}
+              label="Khác web (sẽ lưu)"
+            />
+            <LegendSwatch
+              style={{ boxShadow: `inset 0 0 0 2px ${EXCEL_COLORS.red}` }}
+              label="Lỗi"
+            />
+            <span style={{ color: EXCEL_COLORS.red }}>Tên đỏ: người vắng</span>
+          </Typography.Text>
+        </div>
+        <Tabs
+          type="card"
+          tabPlacement="bottom"
+          defaultActiveKey={unitTabs[0]?.key ?? "materials"}
+          items={tabs}
+        />
       </Space>
     </Modal>
   );

@@ -76,6 +76,7 @@ public class WorkReportUnitEngineerService(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        WeeklyFormService.MarkFormsChanged();
 
         // Tên KTV trên form chưa khóa báo cáo đổi theo phân công mới
         await weeklyFormService.SyncFormsAsync([unitId], cancellationToken);

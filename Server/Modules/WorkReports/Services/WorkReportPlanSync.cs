@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Server.Data;
 using Server.Modules.WorkReports.Entities;
@@ -34,8 +35,44 @@ public class WorkReportPlanSync(
 {
     private const string Phase = WorkReportPhases.Report;
 
-    /// <summary>1 tiến trình IIS: tuần tự hóa để 2 request mở lưới cùng lúc không tạo trùng dòng.</summary>
-    private static readonly SemaphoreSlim Gate = new(1, 1);
+    /// <summary>
+    /// Khi mở lưới / tổng hợp / nhân sự (chỉ đọc): form đã đồng bộ trong khoảng này và không có gì đổi thì bỏ qua.
+    /// Mọi lần ghi kế hoạch / vật tư KH / vắng đều đánh dấu đổi, nên khoảng này chỉ là lưới an toàn (vd sửa DB tay).
+    /// </summary>
+    private static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// 1 tiến trình IIS (Maximum Worker Processes = 1): khóa theo (xưởng, tuần) để 2 request cùng form không tạo trùng
+    /// dòng; xưởng / tuần khác không phải chờ nhau (03/12/2026, trước là 1 khóa chung cả server).
+    /// </summary>
+    private static readonly ConcurrentDictionary<(int WorkshopId, int WeekId), SemaphoreSlim> Gates = new();
+
+    /// <summary>Phiên bản thay đổi của từng form (tăng khi đánh dấu đổi).</summary>
+    private static readonly ConcurrentDictionary<int, long> Versions = new();
+
+    /// <summary>Lần đồng bộ xong gần nhất của form: thời điểm + phiên bản form + phiên bản chung lúc bắt đầu đồng bộ.</summary>
+    private static readonly ConcurrentDictionary<int, (DateTime At, long Version, long GlobalVersion)> Synced = new();
+
+    /// <summary>Phiên bản chung: tăng khi thay đổi có thể ảnh hưởng mọi form (vd tick vắng).</summary>
+    private static long _globalVersion;
+
+    /// <summary>Đánh dấu form cần đồng bộ lại ở lần mở tiếp theo.</summary>
+    public static void MarkChanged(IEnumerable<int> formIds)
+    {
+        foreach (var formId in formIds)
+        {
+            Versions.AddOrUpdate(formId, 1, (_, version) => version + 1);
+        }
+    }
+
+    /// <summary>Đánh dấu mọi form cần đồng bộ lại (thay đổi không gắn với 1 form, vd người vắng).</summary>
+    public static void MarkAllChanged() => Interlocked.Increment(ref _globalVersion);
+
+    private static bool IsFresh(int formId, DateTime now) =>
+        Synced.TryGetValue(formId, out var synced)
+        && now - synced.At < FreshFor
+        && synced.Version == Versions.GetValueOrDefault(formId)
+        && synced.GlobalVersion == Interlocked.Read(ref _globalVersion);
 
     /// <summary>
     /// Dòng báo cáo đã có số liệu nhập ở báo cáo. GPLV / 5S chép từ kế hoạch mà chưa sửa ở báo cáo không tính.
@@ -54,34 +91,95 @@ public class WorkReportPlanSync(
         || item.Explanation is not null
         || HasEditedWorkers(item);
 
-    /// <summary>Đồng bộ các form có báo cáo đang mở; có thay đổi thì báo các trang đang xem báo cáo tải lại.</summary>
-    public async Task SyncAsync(IEnumerable<WeeklyFormContext> contexts, CancellationToken cancellationToken)
+    /// <summary>
+    /// Sau khi ghi kế hoạch / vật tư kế hoạch: đánh dấu đổi rồi đồng bộ ngay các form có báo cáo đang mở; có thay đổi
+    /// thì báo các trang đang xem báo cáo tải lại.
+    /// </summary>
+    public Task SyncAsync(IEnumerable<WeeklyFormContext> contexts, CancellationToken cancellationToken)
     {
-        var forms = contexts
+        var list = contexts.ToList();
+        // Cả form báo cáo chưa mở: lúc mở (hoặc được mở khóa) phải đồng bộ lại
+        MarkChanged(list.Select(x => x.Form.Id));
+        return SyncCoreLockedAsync(list, onlyStale: false, cancellationToken);
+    }
+
+    /// <summary>
+    /// Khi mở lưới / tổng hợp / nhân sự báo cáo: chỉ đồng bộ form có thay đổi từ lần trước (hoặc quá
+    /// <see cref="FreshFor"/>). Nhiều người cùng tải lại sau 1 lần lưu thì chỉ người đầu đồng bộ, còn lại bỏ qua ngay.
+    /// </summary>
+    public Task SyncForReadAsync(IEnumerable<WeeklyFormContext> contexts, CancellationToken cancellationToken) =>
+        SyncCoreLockedAsync(contexts.ToList(), onlyStale: true, cancellationToken);
+
+    private async Task SyncCoreLockedAsync(
+        IReadOnlyList<WeeklyFormContext> contexts, bool onlyStale, CancellationToken cancellationToken)
+    {
+        var open = contexts
             .Where(x => x.ReportState.IsOpen)
             .Select(x => x.Form)
             .DistinctBy(x => x.Id)
-            .ToDictionary(x => x.Id);
-        if (forms.Count == 0)
+            .ToList();
+        if (onlyStale)
+        {
+            var now = DateTime.UtcNow;
+            open = open.Where(x => !IsFresh(x.Id, now)).ToList();
+        }
+
+        if (open.Count == 0)
         {
             return;
         }
 
+        // Khóa theo thứ tự cố định để 2 request nhiều (xưởng, tuần) không chờ vòng nhau
+        var gates = open
+            .Select(x => (x.WorkshopId, WeekId: x.WorkWeekId))
+            .Distinct()
+            .OrderBy(x => x.WorkshopId).ThenBy(x => x.WeekId)
+            .Select(key => Gates.GetOrAdd(key, _ => new SemaphoreSlim(1, 1)))
+            .ToList();
+        var entered = new List<SemaphoreSlim>();
         IReadOnlySet<int> changed;
-        await Gate.WaitAsync(cancellationToken);
+        Dictionary<int, WeeklyForm> forms;
         try
         {
-            changed = await SyncCoreAsync(forms, cancellationToken);
-        }
-        catch (DbUpdateException ex)
-        {
-            // Không làm hỏng thao tác chính (mở lưới / lưu kế hoạch); lần mở lưới sau đồng bộ lại
-            logger.LogWarning(ex, "Đồng bộ kế hoạch sang báo cáo lỗi, bỏ qua (form {FormIds})", string.Join(",", forms.Keys));
-            return;
+            foreach (var gate in gates)
+            {
+                await gate.WaitAsync(cancellationToken);
+                entered.Add(gate);
+            }
+
+            // Trong lúc chờ khóa, request khác có thể vừa đồng bộ xong các form này
+            var startedAt = DateTime.UtcNow;
+            forms = (onlyStale ? open.Where(x => !IsFresh(x.Id, startedAt)) : open).ToDictionary(x => x.Id);
+            if (forms.Count == 0)
+            {
+                return;
+            }
+
+            // Ghi nhận phiên bản trước khi đọc dữ liệu: thay đổi xảy ra trong lúc đồng bộ → lần sau vẫn đồng bộ lại
+            var globalVersion = Interlocked.Read(ref _globalVersion);
+            var versions = forms.Keys.ToDictionary(x => x, x => Versions.GetValueOrDefault(x));
+            try
+            {
+                changed = await SyncCoreAsync(forms, cancellationToken);
+            }
+            catch (DbUpdateException ex)
+            {
+                // Không làm hỏng thao tác chính (mở lưới / lưu kế hoạch); lần mở lưới sau đồng bộ lại
+                logger.LogWarning(ex, "Đồng bộ kế hoạch sang báo cáo lỗi, bỏ qua (form {FormIds})", string.Join(",", forms.Keys));
+                return;
+            }
+
+            foreach (var (formId, version) in versions)
+            {
+                Synced[formId] = (startedAt, version, globalVersion);
+            }
         }
         finally
         {
-            Gate.Release();
+            foreach (var gate in entered)
+            {
+                gate.Release();
+            }
         }
 
         foreach (var formId in changed)

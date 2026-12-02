@@ -173,7 +173,38 @@ public class WorkReportImportService(
 
         var isPlan = evaluation.IsPlan;
         var result = new WorkReportImportResultDto();
-        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var touchedFormIds = evaluation.Items.Select(x => x.Row.FormId)
+            .Concat(evaluation.Materials.Select(x => x.Row.FormId))
+            .Distinct()
+            .ToList();
+        try
+        {
+            await CommitCoreAsync(evaluation, isPlan, result, cancellationToken);
+        }
+        finally
+        {
+            // Đồng bộ kế hoạch → báo cáo chạy trong transaction: commit hay rollback thì lần mở sau cũng đồng bộ lại
+            WorkReportPlanSync.MarkChanged(touchedFormIds);
+        }
+
+        // Báo lại sau khi commit (các service đã báo trong transaction, trang khác có thể tải trước khi lưu xong)
+        var phase = isPlan ? WorkReportPhases.Plan : WorkReportPhases.Report;
+        foreach (var formId in touchedFormIds)
+        {
+            if (await formRepository.GetByIdAsync(formId, cancellationToken) is { } form)
+            {
+                await notifier.FormChangedAsync(form, phase);
+            }
+        }
+
+        var saved = evaluation.Items.Count + evaluation.Materials.Count;
+        result.NotSaved = data.Items.Count + data.Materials.Count - saved;
+        return result;
+    }
+
+    private Task CommitCoreAsync(
+        Evaluation evaluation, bool isPlan, WorkReportImportResultDto result, CancellationToken cancellationToken) =>
+        unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             // Mã tạm của dòng mới (theo tổ/kíp) → Id dòng vừa thêm, để gắn vật tư
             var newItemIds = new Dictionary<(int FormId, string Code), int>();
@@ -217,22 +248,6 @@ public class WorkReportImportService(
                 }
             }
         }, cancellationToken);
-
-        // Báo lại sau khi commit (các service đã báo trong transaction, trang khác có thể tải trước khi lưu xong)
-        var phase = isPlan ? WorkReportPhases.Plan : WorkReportPhases.Report;
-        foreach (var formId in evaluation.Items.Select(x => x.Row.FormId)
-                     .Concat(evaluation.Materials.Select(x => x.Row.FormId)).Distinct())
-        {
-            if (await formRepository.GetByIdAsync(formId, cancellationToken) is { } form)
-            {
-                await notifier.FormChangedAsync(form, phase);
-            }
-        }
-
-        var saved = evaluation.Items.Count + evaluation.Materials.Count;
-        result.NotSaved = data.Items.Count + data.Materials.Count - saved;
-        return result;
-    }
 
     private async Task<int> SaveItemAsync(
         ItemAction action, bool isPlan, WorkReportImportResultDto result, CancellationToken cancellationToken)
@@ -445,6 +460,7 @@ public class WorkReportImportService(
                 SheetName = sheets?.FirstOrDefault(s => s.FormId == x.Form.FormId)?.SheetName
                             ?? items.FirstOrDefault(i => i.FormId == x.Form.FormId)?.SheetName
                             ?? x.Form.UnitName,
+                OrderLabel = x.Form.OrderLabel,
                 CanImport = x.CanImport,
                 Message = x.CanImport ? null : FormClosedMessage(x.Form),
                 Engineers = EngineerOptions(x, lookup.CurrentEngineer, null),
@@ -476,6 +492,8 @@ public class WorkReportImportService(
             WorkshopName = workshopName,
             WeekLabel = $"Tuần {weekDto.IsoWeek:D2} · Tháng {weekDto.LabelMonth:D2}/{weekDto.LabelYear} " +
                         $"({weekDto.StartDate:dd/MM} – {weekDto.EndDate:dd/MM/yyyy})",
+            WeekText = $"Tuần {weekDto.IsoWeek:D2} tháng {weekDto.LabelMonth:D2} năm {weekDto.LabelYear}",
+            Categories = categories,
             Forms = formDtos,
             Items = items,
             Materials = materialRows,

@@ -55,6 +55,7 @@ public class WorkReportSettingService(
         // Cùng 1 lần SaveChanges với cấu hình mới
         await workWeekService.RecalculateDefaultDeadlinesAsync(setting, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        WeeklyFormService.MarkFormsChanged();
 
         // Giờ công hiệu dụng mới áp dụng cho form chưa khóa báo cáo; form đã khóa giữ số cũ
         await weeklyFormService.SyncFormsAsync(null, cancellationToken);

@@ -39,7 +39,7 @@ public class WorkReportAttendanceService(
         }
 
         // Phút công việc theo ngày lấy từ dòng báo cáo (dòng kế hoạch tự đồng bộ sang)
-        await planSync.SyncAsync(contexts, cancellationToken);
+        await planSync.SyncForReadAsync(contexts, cancellationToken);
 
         var week = await weekService.GetByIdAsync(request.WeekId, request.WorkshopId, cancellationToken);
         var formIds = contexts.Select(x => x.Form.Id).ToList();
@@ -152,6 +152,11 @@ public class WorkReportAttendanceService(
         {
             // Người khác vừa tick cùng người cùng ngày (trùng chỉ mục): coi như đã vắng
             return;
+        }
+        finally
+        {
+            // "Cả tổ" của kế hoạch bỏ người vắng khi đồng bộ sang báo cáo (vắng tính theo nhân viên, mọi tổ/kíp)
+            WorkReportPlanSync.MarkAllChanged();
         }
 
         // Lưới / tổng hợp của người khác đang mở tải lại (cảnh báo quy đổi, danh sách chọn người)

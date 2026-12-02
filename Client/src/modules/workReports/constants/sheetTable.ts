@@ -31,6 +31,34 @@ export const UNIT_ROW_BG =
 export const GROUP_ROW_BG =
   "bg-[color-mix(in_srgb,var(--app-color-success)_10%,var(--app-color-bg-container))]";
 
+/**
+ * Màu đúng như file Excel mẫu nhập / xuất (WorkReportExcelBuilder): tiêu đề cột xanh dương, dòng tổ/kíp vàng, dòng đầu
+ * mục xanh lá, ô tự tính / theo kế hoạch xám, chữ đỏ (chênh lệch âm, người vắng). Dùng cho màn xem trước nhập Excel.
+ */
+export const EXCEL_COLORS = {
+  header: "#B4C6E7",
+  unit: "#FFF2CC",
+  category: "#C6E0B4",
+  computed: "#F2F2F2",
+  /** Ô khác web (sẽ lưu): xanh nhạt như tô ô trong Excel. */
+  changed: "#DDEBF7",
+  red: "#FF0000",
+  border: "#8C8C8C",
+} as const;
+
+/** Bảng dạng sheet Excel: tiêu đề cột nền xanh đậm chữ, viền ô xám đậm như lưới Excel, thân căn giữa dọc. */
+export const EXCEL_SHEET_CLASS = [
+  "[&_.ant-table-thead_th]:!bg-[#B4C6E7] [&_.ant-table-thead_th]:!font-bold [&_.ant-table-thead_th]:!text-black",
+  "[&_.ant-table-thead_th]:text-center [&_.ant-table-thead_th]:align-middle [&_.ant-table-thead_th]:whitespace-pre-line",
+  "[&_.ant-table-cell]:!border-[#8C8C8C] [&_.ant-table-container]:!border-[#8C8C8C]",
+  "[&_.ant-table-title]:!border-[#8C8C8C] [&_.ant-table-title]:!bg-white",
+  "[&_.ant-table-tbody_td]:align-middle",
+].join(" ");
+
+/** Dòng tổ/kíp (vàng) và dòng đầu mục (xanh lá) như file Excel: tô cả ô ghim. */
+export const EXCEL_UNIT_ROW_CLASS = "[&>td]:!bg-[#FFF2CC] [&>td]:!font-bold";
+export const EXCEL_CATEGORY_ROW_CLASS = "[&>td]:!bg-[#C6E0B4] [&>td]:!font-bold";
+
 /** Dòng việc phát sinh (báo cáo): nền cam nhạt đặc, tô từng ô như dòng đang sửa (kèm nhãn "Phát sinh" ở cột Mã CV). */
 export const UNPLANNED_ROW_CLASS =
   "[&>td]:bg-[color-mix(in_srgb,var(--app-color-warning)_8%,var(--app-color-bg-container))]";
