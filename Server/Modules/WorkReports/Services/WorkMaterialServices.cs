@@ -72,7 +72,7 @@ public abstract class WorkMaterialServiceBase<TMaterial, TItem>(
         Normalize(request);
         WorkMaterialRequestValidator.Validate(request, context.Week, context.IsPlan);
         await EnsureWorkItemAsync(request.WorkItemId, formId, cancellationToken);
-        await EnsurePurposeAsync(request.MaterialPurposeId, null, cancellationToken);
+        await ResolvePurposeAsync(request, null, cancellationToken);
 
         var material = Create(formId, request.WorkItemId);
         ApplyFields(material, request);
@@ -105,7 +105,7 @@ public abstract class WorkMaterialServiceBase<TMaterial, TItem>(
             await EnsureWorkItemAsync(request.WorkItemId, material.WeeklyFormId, cancellationToken);
         }
 
-        await EnsurePurposeAsync(request.MaterialPurposeId, material.MaterialPurposeId, cancellationToken);
+        await ResolvePurposeAsync(request, material.MaterialPurposeId, cancellationToken);
 
         ApplyFields(material, request);
         materialRepository.PrepareConcurrentUpdate(material, clientRowVersion);
@@ -176,21 +176,45 @@ public abstract class WorkMaterialServiceBase<TMaterial, TItem>(
         }
     }
 
-    /// <summary>Mục đích phải đang dùng (giữ nguyên mục đích cũ đã ngừng thì vẫn cho lưu).</summary>
-    private async Task EnsurePurposeAsync(int? purposeId, int? currentPurposeId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Chọn từ danh mục: mục đích phải đang dùng (giữ nguyên mục đích cũ đã ngừng thì vẫn cho lưu), bỏ chữ tự do. Gõ tự
+    /// do: khớp mã / tên danh mục đang dùng thì đổi thành mục đích danh mục, không khớp thì lưu nguyên chữ.
+    /// </summary>
+    private async Task ResolvePurposeAsync(
+        WorkMaterialRequestBase request, int? currentPurposeId, CancellationToken cancellationToken)
     {
-        if (purposeId is null || purposeId == currentPurposeId)
+        if (request.MaterialPurposeId is { } purposeId)
+        {
+            request.MaterialPurposeText = null;
+            if (purposeId == currentPurposeId)
+            {
+                return;
+            }
+
+            var active = await purposeRepository.GetListAsync(includeInactive: false, cancellationToken);
+            if (active.All(x => x.Id != purposeId))
+            {
+                throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
+                {
+                    ["materialPurposeId"] = ["Mục đích sử dụng không tồn tại hoặc đã ngừng dùng."],
+                });
+            }
+
+            return;
+        }
+
+        if (request.MaterialPurposeText is not { } text)
         {
             return;
         }
 
+        var key = TextNormalizer.ToKey(text);
         var purposes = await purposeRepository.GetListAsync(includeInactive: false, cancellationToken);
-        if (purposes.All(x => x.Id != purposeId))
+        if (purposes.FirstOrDefault(x => TextNormalizer.ToKey(x.Code) == key
+                                         || (x.Name is not null && TextNormalizer.ToKey(x.Name) == key)) is { } match)
         {
-            throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
-            {
-                ["materialPurposeId"] = ["Mục đích sử dụng không tồn tại hoặc đã ngừng dùng."],
-            });
+            request.MaterialPurposeId = match.Id;
+            request.MaterialPurposeText = null;
         }
     }
 
@@ -201,6 +225,7 @@ public abstract class WorkMaterialServiceBase<TMaterial, TItem>(
         material.Uom = request.Uom;
         material.UsageDate = request.UsageDate;
         material.MaterialPurposeId = request.MaterialPurposeId;
+        material.MaterialPurposeText = request.MaterialPurposeId is null ? request.MaterialPurposeText : null;
         material.Note = request.Note;
         ApplyQuantity(material, request, request.WorkItemId);
     }
@@ -212,6 +237,7 @@ public abstract class WorkMaterialServiceBase<TMaterial, TItem>(
         request.Uom = TextNormalizer.TrimToNull(request.Uom);
         request.Note = TextNormalizer.TrimToNull(request.Note);
         request.MaterialPurposeId = request.MaterialPurposeId is > 0 ? request.MaterialPurposeId : null;
+        request.MaterialPurposeText = TextNormalizer.TrimToNull(request.MaterialPurposeText);
     }
 
     private async Task<WorkMaterialDto> GetDtoAsync(int id, WeeklyFormContext context, CancellationToken cancellationToken)

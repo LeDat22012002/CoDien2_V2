@@ -203,6 +203,7 @@ public static class WorkReportImportReader
         var rowVersionColumn = lastColumn + WorkReportTemplateLayout.HiddenRowVersionOffset;
         var plannedColumn = 6;
         var actualColumn = isPlan ? 6 : 7;
+        var engineerColumn = actualColumn + 1;
         var noteColumn = actualColumn + 2;
         var dateColumn = noteColumn + 1;
         var purposeColumn = dateColumn + 1;
@@ -255,6 +256,8 @@ public static class WorkReportImportReader
                 Uom = Text(sheet.Cell(row, 5)),
                 PlannedQuantity = Text(sheet.Cell(row, plannedColumn)),
                 ActualQuantity = isPlan ? null : Text(sheet.Cell(row, actualColumn)),
+                // KTV phụ trách: kiểm tra phải thuộc KTV của dòng công việc (không lưu, KTV theo dòng công việc)
+                Engineers = Text(sheet.Cell(row, engineerColumn)),
                 Note = Text(sheet.Cell(row, noteColumn)),
                 UsageDate = DateText(sheet.Cell(row, dateColumn)),
                 PurposeCode = Text(sheet.Cell(row, purposeColumn)),

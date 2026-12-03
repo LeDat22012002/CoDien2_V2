@@ -273,7 +273,9 @@ const itemColumnsOf = (
 
 /**
  * Sheet VẬT TƯ SỬ DỤNG: số cột (n) như file để đối chiếu. Kế hoạch: Số lượng (kế hoạch); báo cáo: chỉ Số lượng thực tế
- * (cột kế hoạch (6) của file không hiện). KTV phụ trách chỉ xem, theo dòng công việc của mã CV (Server điền).
+ * (cột kế hoạch (6) của file không hiện). KTV phụ trách: đúng chữ trong file / nội dung dán (03/12/2026), không lưu;
+ * Server báo lỗi (chặn lưu dòng) nếu có tên không phải KTV của dòng công việc mã CV đó. Mục đích: gõ tự do (khác danh mục
+ * thì lưu dạng chữ, Server cảnh báo).
  */
 const materialColumnsOf = (
   isPlan: boolean,
@@ -315,7 +317,6 @@ const materialColumnsOf = (
       group: "KTV phụ trách",
       excelWidth: 20.4,
       field: "engineers",
-      readOnly: true,
     },
     {
       no: after + 1,
@@ -1055,13 +1056,14 @@ export const ImportPreviewModal = ({
         }}
       />
     ) : def.field === "engineers" ? (
-      // KTV: chọn nhiều trong kỹ sư được phân công tổ/kíp + người nhập; trống = người nhập file
+      // KTV: chọn nhiều trong kỹ sư được phân công tổ/kíp + người nhập; dòng công việc trống = người nhập file,
+      // vật tư trống = không kiểm tra (KTV theo dòng công việc)
       <Select
         mode="multiple"
         variant="borderless"
         aria-label={def.sub ?? def.group}
         className="w-full"
-        placeholder="Người nhập"
+        placeholder={"workItemCode" in row ? "Theo dòng công việc" : "Người nhập"}
         value={splitNames(state.value)}
         options={engineerOptionsOf(row.formId, splitNames(state.value))}
         onChange={(names: string[]) => onChange(names.join(", "))}
@@ -1465,10 +1467,10 @@ export const ImportPreviewModal = ({
           : tab.key !== "materials",
       )
     : allTabs;
+  // Dán (03/12/2026): luôn hiện cách nhận cột (công việc và vật tư) để người dùng thấy cột nào hệ thống đoán
   const showColumnStrip =
     !!paste &&
-    (paste.needsColumnReview ||
-      paste.columns.some((column) => column.confidence === "USER"));
+    paste.columns.some((column) => column.confidence !== "EMPTY");
 
   return (
     <Modal

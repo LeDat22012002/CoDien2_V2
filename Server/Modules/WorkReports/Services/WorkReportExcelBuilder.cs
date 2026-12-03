@@ -473,7 +473,7 @@ public static partial class WorkReportExcelBuilder
                     sheet.Cell(row, 9).Style.NumberFormat.Format = DateFormat;
                 }
 
-                sheet.Cell(row, 10).Value = material.MaterialPurposeCode ?? string.Empty;
+                sheet.Cell(row, 10).Value = material.MaterialPurposeLabel ?? string.Empty;
                 row++;
             }
         }

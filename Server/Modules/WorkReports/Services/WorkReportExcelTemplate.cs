@@ -442,7 +442,7 @@ public static partial class WorkReportExcelBuilder
                     sheet.Cell(row, dateColumn).Value = date.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
                 }
 
-                sheet.Cell(row, purposeColumn).Value = material.MaterialPurposeCode ?? string.Empty;
+                sheet.Cell(row, purposeColumn).Value = material.MaterialPurposeLabel ?? string.Empty;
                 sheet.Cell(row, idColumn).Value = material.Id;
                 sheet.Cell(row, rowVersionColumn).Value = material.RowVersion;
                 row++;
@@ -450,8 +450,8 @@ public static partial class WorkReportExcelBuilder
 
             for (var blank = 0; blank < BlankMaterialRows; blank++)
             {
+                // KTV để trống: khi nhập, KTV ghi ở vật tư phải thuộc KTV của dòng công việc (ghi sẵn KTV tổ dễ sai)
                 WriteMaterialRowFrame(sheet, row, isPlan, lastColumn, plannedColumn, actualColumn, engineerColumn, dateColumn);
-                sheet.Cell(row, engineerColumn).Value = form.EngineerNames ?? string.Empty;
                 row++;
             }
 
@@ -473,9 +473,10 @@ public static partial class WorkReportExcelBuilder
                     lastRow + ValidationExtraRows, purposeColumn)
                 .CreateDataValidation();
             purpose.List(lists.Purposes, true);
-            purpose.ErrorStyle = XLErrorStyle.Warning;
+            // Gợi ý danh sách nhưng vẫn cho gõ mục đích khác (xưởng ghi theo cách riêng: lưu dạng chữ)
+            purpose.ErrorStyle = XLErrorStyle.Information;
             purpose.ErrorTitle = "Mục đích sử dụng";
-            purpose.ErrorMessage = "Chọn mục đích trong danh sách (BTBD, BTSC…).";
+            purpose.ErrorMessage = "Mục đích không có trong danh sách (BTBD, BTSC…): vẫn lưu dạng chữ.";
         }
 
         sheet.Column(idColumn).Hide();
@@ -494,7 +495,6 @@ public static partial class WorkReportExcelBuilder
         cells.Style.Alignment.WrapText = true;
         sheet.Cell(row, 4).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
         sheet.Cell(row, 1).Style.Fill.BackgroundColor = ComputedFill;
-        sheet.Cell(row, engineerColumn).Style.Fill.BackgroundColor = ComputedFill;
         sheet.Cell(row, plannedColumn).Style.NumberFormat.Format = NumberFormat;
         sheet.Cell(row, actualColumn).Style.NumberFormat.Format = NumberFormat;
         sheet.Cell(row, dateColumn).Style.NumberFormat.Format = WorkReportTemplateLayout.TextFormat;

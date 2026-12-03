@@ -1,4 +1,5 @@
 import {
+  AutoComplete,
   Col,
   DatePicker,
   Form,
@@ -47,9 +48,12 @@ interface MaterialFormValues {
   plannedQuantity?: number | null;
   actualQuantity?: number | null;
   usageDate?: Dayjs | null;
-  materialPurposeId?: number | null;
+  /** Mục đích: chọn gợi ý danh mục (BTBD, BTSC…) hoặc gõ tự do (Server khớp danh mục, không khớp thì lưu chữ). */
+  purpose?: string;
   note?: string;
 }
+
+const PURPOSE_TEXT_MAX_LENGTH = 200;
 
 /** Giới hạn cột của vật tư báo cáo tuần (WorkMaterial); tên/ĐVT trong danh mục có thể dài hơn. */
 const MATERIAL_NAME_MAX_LENGTH = 255;
@@ -92,8 +96,9 @@ export const MaterialFormModal = ({
     fields: ConflictField[];
   }>();
 
-  const purposeCodeOf = (id?: number | null) =>
-    (purposesQuery.data ?? []).find((purpose) => purpose.id === id)?.code ?? "";
+  /** Mục đích đang lưu: mã danh mục, không có thì chữ tự do. */
+  const purposeLabelOf = (item?: WorkMaterial) =>
+    item?.materialPurposeCode ?? item?.materialPurposeText ?? "";
   const workItemCodeOf = (id?: number) =>
     workItems.find((item) => item.id === id)?.code ?? "";
 
@@ -136,8 +141,8 @@ export const MaterialFormModal = ({
     },
     {
       label: "Mục đích",
-      mine: purposeCodeOf(values.materialPurposeId),
-      latest: latest.materialPurposeCode ?? "",
+      mine: values.purpose?.trim() ?? "",
+      latest: purposeLabelOf(latest),
     },
     {
       label: "Ghi chú",
@@ -183,6 +188,12 @@ export const MaterialFormModal = ({
       return;
     }
 
+    // Giữ nguyên mục đích danh mục đang lưu (kể cả đã ngừng dùng) thì gửi Id; còn lại gửi chữ để Server khớp danh mục
+    const purpose = values.purpose?.trim() || null;
+    const keepsPurposeId =
+      !!purpose &&
+      material?.materialPurposeId != null &&
+      purpose === material.materialPurposeCode;
     const request: WorkMaterialRequest = {
       workItemId: values.workItemId,
       materialCode: values.materialCode?.trim() || null,
@@ -191,7 +202,8 @@ export const MaterialFormModal = ({
       plannedQuantity: values.plannedQuantity ?? null,
       actualQuantity: values.actualQuantity ?? null,
       usageDate: toIsoDate(values.usageDate) ?? null,
-      materialPurposeId: values.materialPurposeId ?? null,
+      materialPurposeId: keepsPurposeId ? material!.materialPurposeId : null,
+      materialPurposeText: keepsPurposeId ? null : purpose,
       note: values.note?.trim() || null,
     };
 
@@ -264,7 +276,7 @@ export const MaterialFormModal = ({
                 usageDate: material.usageDate
                   ? dayjs(material.usageDate)
                   : null,
-                materialPurposeId: material.materialPurposeId ?? null,
+                purpose: purposeLabelOf(material) || undefined,
                 note: material.note ?? undefined,
               }
             : undefined
@@ -384,14 +396,32 @@ export const MaterialFormModal = ({
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
-            <Form.Item name="materialPurposeId" label="Mục đích">
-              <Select
+            <Form.Item
+              name="purpose"
+              label="Mục đích"
+              tooltip="Chọn trong danh sách hoặc gõ mục đích khác của xưởng"
+              rules={[
+                {
+                  max: PURPOSE_TEXT_MAX_LENGTH,
+                  message: `Tối đa ${PURPOSE_TEXT_MAX_LENGTH} ký tự`,
+                },
+              ]}
+            >
+              <AutoComplete
                 allowClear
-                loading={purposesQuery.isLoading}
+                placeholder="Chọn hoặc gõ mục đích"
                 options={(purposesQuery.data ?? []).map((purpose) => ({
-                  value: purpose.id,
-                  label: purpose.code,
+                  value: purpose.code,
+                  label: purpose.name
+                    ? `${purpose.code} – ${purpose.name}`
+                    : purpose.code,
                 }))}
+                showSearch={{
+                  filterOption: (input, option) =>
+                    String(option?.label ?? "")
+                      .toLowerCase()
+                      .includes(input.trim().toLowerCase()),
+                }}
               />
             </Form.Item>
           </Col>

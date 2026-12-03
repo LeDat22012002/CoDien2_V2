@@ -32,6 +32,13 @@ public class WorkMaterialDto
     public DateOnly? UsageDate { get; init; }
     public int? MaterialPurposeId { get; init; }
     public string? MaterialPurposeCode { get; init; }
+
+    /// <summary>Mục đích gõ tự do (không có trong danh mục).</summary>
+    public string? MaterialPurposeText { get; init; }
+
+    /// <summary>Mục đích để hiện / xuất Excel: mã danh mục, không có thì chữ tự do.</summary>
+    public string? MaterialPurposeLabel => MaterialPurposeCode ?? MaterialPurposeText;
+
     public string? Note { get; init; }
 
     /// <summary>Báo cáo: vật tư phát sinh (không chép từ kế hoạch).</summary>
@@ -65,6 +72,10 @@ public abstract class WorkMaterialRequestBase
     public decimal? ActualQuantity { get; set; }
     public DateOnly? UsageDate { get; set; }
     public int? MaterialPurposeId { get; set; }
+
+    /// <summary>Mục đích gõ tự do; có MaterialPurposeId thì bỏ qua. Server tự ghép chữ khớp mã / tên danh mục.</summary>
+    public string? MaterialPurposeText { get; set; }
+
     public string? Note { get; set; }
 }
 

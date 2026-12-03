@@ -286,6 +286,7 @@ public class WorkReportPlanSync(
                     Uom = planMaterial.Uom,
                     UsageDate = planMaterial.UsageDate,
                     MaterialPurposeId = planMaterial.MaterialPurposeId,
+                    MaterialPurposeText = planMaterial.MaterialPurposeText,
                     Note = planMaterial.Note,
                 });
                 changed.Add(planMaterial.WeeklyFormId);

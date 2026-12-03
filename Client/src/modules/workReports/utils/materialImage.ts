@@ -120,7 +120,7 @@ const columnsOf = (isReport: boolean): MaterialColumn[] => [
     header: "Mục đích",
     width: 90,
     align: "center",
-    value: (m) => m.materialPurposeCode ?? "",
+    value: (m) => m.materialPurposeLabel ?? "",
   },
   { header: "Ghi chú", width: 220, align: "left", value: (m) => m.note ?? "" },
 ];
@@ -227,7 +227,7 @@ export const renderMaterialImage = (
   const measure = document.createElement("canvas").getContext("2d")!;
   const tableWidth = columns.reduce((total, column) => total + column.width, 0);
   const lefts: number[] = [];
-  columns.forEach((column, index) =>
+  columns.forEach((_, index) =>
     lefts.push(
       index === 0 ? MARGIN : lefts[index - 1] + columns[index - 1].width,
     ),

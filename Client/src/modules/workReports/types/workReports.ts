@@ -523,6 +523,10 @@ export interface WorkMaterial {
   usageDate?: string | null;
   materialPurposeId?: number | null;
   materialPurposeCode?: string | null;
+  /** Mục đích gõ tự do (không có trong danh mục). */
+  materialPurposeText?: string | null;
+  /** Mục đích để hiện: mã danh mục, không có thì chữ tự do. */
+  materialPurposeLabel?: string | null;
   note?: string | null;
   /** Báo cáo: vật tư phát sinh (không chép từ kế hoạch). */
   isUnplanned: boolean;
@@ -545,6 +549,8 @@ export interface WorkMaterialRequest {
   actualQuantity?: number | null;
   usageDate?: string | null;
   materialPurposeId?: number | null;
+  /** Mục đích gõ tự do; Server khớp mã / tên danh mục thì đổi sang danh mục, không khớp thì lưu chữ. */
+  materialPurposeText?: string | null;
   note?: string | null;
 }
 

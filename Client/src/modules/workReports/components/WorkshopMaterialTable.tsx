@@ -397,7 +397,7 @@ export const WorkshopMaterialTable = ({
       render: (_, row) =>
         isHeaderRow(row)
           ? null
-          : (materialOf(row)?.materialPurposeCode ?? dash),
+          : (materialOf(row)?.materialPurposeLabel ?? dash),
     }),
     leaf({
       title: "Ghi chú",

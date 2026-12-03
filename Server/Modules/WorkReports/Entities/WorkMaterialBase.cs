@@ -19,6 +19,12 @@ public abstract class WorkMaterialBase : BaseEntity
 
     public int? MaterialPurposeId { get; set; }
 
+    /// <summary>
+    /// Mục đích sử dụng gõ tự do (03/12/2026): xưởng ghi khác danh mục (BTBD, BTSC…) thì lưu nguyên chữ ở đây; khớp danh
+    /// mục thì dùng <see cref="MaterialPurposeId"/> và để trống trường này.
+    /// </summary>
+    public string? MaterialPurposeText { get; set; }
+
     public string? Note { get; set; }
 
     /// <summary>rowversion của SQL Server: chống ghi đè khi nhiều người sửa cùng vật tư.</summary>

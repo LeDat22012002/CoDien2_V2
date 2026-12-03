@@ -15,8 +15,8 @@ const shortSample = (value?: string | null) => {
 };
 
 /**
- * Dải "Cột dán → Cột mẫu" (dán từ Excel): chỉ hiện khi có cột đoán chưa chắc / không nhận ra (hoặc người dùng đã chọn
- * lại). Mỗi cột có dữ liệu: "Cột n · giá trị mẫu → [cột mẫu ▾]"; cột đoán chưa chắc nền vàng (rê chuột: lý do).
+ * Dải "Cột dán → Cột mẫu" (dán từ Excel): luôn hiện (03/12/2026), nền cảnh báo khi có cột đoán chưa chắc / không
+ * nhận ra. Mỗi cột có dữ liệu: "Cột n · giá trị mẫu → [cột mẫu ▾]"; cột đoán chưa chắc nền vàng (rê chuột: lý do).
  * Đổi cột mẫu → onChange(mapping cả hàng) → Server đọc lại nội dung dán theo cách ghép mới.
  */
 export const PasteColumnStrip = ({
@@ -46,16 +46,23 @@ export const PasteColumnStrip = ({
       ),
     );
 
+  const hasGuess = columns.some(
+    (column) =>
+      column.confidence !== "EMPTY" &&
+      (column.confidence === "LOW" || column.fieldNo == null),
+  );
+
   return (
     <Alert
-      type="warning"
+      type={hasGuess ? "warning" : "info"}
       showIcon
       icon={<ExclamationCircleOutlined />}
       title={
         <div className="flex flex-col gap-1">
           <Typography.Text>
-            Kiểm tra cách nhận cột: ô nền vàng là cột hệ thống đoán theo thứ tự,
-            chọn lại nếu sai.
+            {hasGuess
+              ? "Kiểm tra cách nhận cột: ô nền vàng là cột hệ thống đoán theo thứ tự hoặc chưa nhận ra, chọn lại nếu sai."
+              : "Cách nhận cột: hệ thống đã nhận đủ các cột, chọn lại nếu sai."}
           </Typography.Text>
           <div className="flex flex-wrap gap-x-3 gap-y-1.5">
             {columns
@@ -86,8 +93,7 @@ export const PasteColumnStrip = ({
                         options={options}
                         disabled={disabled}
                         onChange={(value) => change(column.index, value)}
-                        popupMatchSelectWidth={false}
-                        className="min-w-36"
+                        className="w-48"
                       />
                     </span>
                   </Tooltip>

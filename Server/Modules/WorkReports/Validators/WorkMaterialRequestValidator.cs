@@ -10,6 +10,7 @@ public static class WorkMaterialRequestValidator
     public const int MaterialNameMaxLength = 255;
     public const int UomMaxLength = 20;
     public const int NoteMaxLength = 500;
+    public const int PurposeTextMaxLength = 200;
     public const decimal MaxQuantity = 1_000_000_000m;
 
     public static void Validate(WorkMaterialRequestBase request, WorkWeek week, bool isPlan)
@@ -52,6 +53,11 @@ public static class WorkMaterialRequestValidator
         if (request.UsageDate is { } usageDate && (usageDate < week.StartDate || usageDate > week.EndDate))
         {
             errors["usageDate"] = [$"Ngày sử dụng phải trong tuần {week.StartDate:dd/MM/yyyy} – {week.EndDate:dd/MM/yyyy}."];
+        }
+
+        if (request.MaterialPurposeText?.Length > PurposeTextMaxLength)
+        {
+            errors["materialPurposeText"] = [$"Mục đích sử dụng tối đa {PurposeTextMaxLength} ký tự."];
         }
 
         if (request.Note?.Length > NoteMaxLength)

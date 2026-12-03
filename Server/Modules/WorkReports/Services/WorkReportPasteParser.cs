@@ -70,7 +70,7 @@ public static class WorkReportPasteParser
         ItemCode, MaterialCode, MaterialName, Uom, Quantity, Purpose,
     }
 
-    /// <param name="Ignored">Cột tự tính / chỉ xem trong file (TT, Tổ, Số người báo cáo, Chênh lệch, KTV vật tư): nhận
+    /// <param name="Ignored">Cột tự tính / chỉ xem trong file (TT, Tổ, Số người báo cáo, Chênh lệch): nhận
     /// dạng để giữ vị trí, không đọc giá trị.</param>
     private sealed record Field(int No, string Key, string Label, FieldKind Kind, string[] Headers, bool Ignored = false);
 
@@ -135,9 +135,9 @@ public static class WorkReportPasteParser
             fields.Add(new(7, "actualQuantity", "(7) Số lượng thực tế", FieldKind.Quantity, ["so luong thuc te", "sl tt"]));
         }
 
-        // KTV phụ trách: không nhập lại (lấy theo dòng công việc), chỉ giữ vị trí
+        // KTV phụ trách: đọc để kiểm tra phải thuộc KTV của dòng công việc (không lưu, KTV theo dòng công việc)
         var after = isPlan ? 6 : 7;
-        fields.Add(new(after + 1, "engineers", $"({after + 1}) KTV phụ trách", FieldKind.Engineers, ["ten ktv", "ktv"], true));
+        fields.Add(new(after + 1, "engineers", $"({after + 1}) KTV phụ trách", FieldKind.Engineers, ["ten ktv", "ktv"]));
         fields.Add(new(after + 2, "note", $"({after + 2}) Ghi chú", FieldKind.FreeText, ["ghi chu"]));
         fields.Add(new(after + 3, "usageDate", $"({after + 3}) Ngày sử dụng", FieldKind.Dates, ["ngay su dung"]));
         fields.Add(new(after + 4, "purposeCode", $"({after + 4}) Mục đích sử dụng", FieldKind.Purpose, ["muc dich"]));
@@ -421,6 +421,7 @@ public static class WorkReportPasteParser
             Uom = Get("uom"),
             PlannedQuantity = Get("plannedQuantity"),
             ActualQuantity = Get("actualQuantity"),
+            Engineers = Get("engineers"),
             Note = Get("note"),
             UsageDate = Get("usageDate"),
             PurposeCode = Get("purposeCode"),
@@ -896,7 +897,13 @@ public static class WorkReportPasteParser
                 // Báo cáo: cột số lượng kế hoạch chỉ giữ vị trí (điểm thấp) → 1 cột số lượng duy nhất ghép vào thực tế
                 return Of(field.Ignored ? 0.12 : 0.3, Rate(IsNumber), "Số (số lượng)");
             case FieldKind.Purpose:
-                return Of(1, Rate(v => ctx.PurposeKeys.Contains(TextNormalizer.ToKey(v))), "Khớp mục đích sử dụng");
+                {
+                    // Xưởng hay ghi mục đích riêng (không có trong danh mục): khớp danh mục thì chắc, không thì chữ tự do
+                    var known = Rate(v => ctx.PurposeKeys.Contains(TextNormalizer.ToKey(v)));
+                    return known >= 0.5
+                        ? Of(1, known, "Khớp mục đích sử dụng")
+                        : Of(0.2, Rate(v => !IsNumber(v) && !DateRegex().IsMatch(v)), "Chữ tự do (mục đích)");
+                }
             default:
                 return (0, null);
         }

@@ -70,6 +70,7 @@ internal static class WorkItemConfigurationHelper
         builder.Property(x => x.MaterialName).HasMaxLength(255).IsRequired();
         builder.Property(x => x.Uom).HasMaxLength(20);
         builder.Property(x => x.Note).HasMaxLength(500);
+        builder.Property(x => x.MaterialPurposeText).HasMaxLength(200);
         builder.Property(x => x.RowVersion).IsRowVersion();
 
         builder.HasIndex(x => x.WeeklyFormId);

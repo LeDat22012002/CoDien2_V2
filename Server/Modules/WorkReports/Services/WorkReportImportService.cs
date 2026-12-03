@@ -708,23 +708,19 @@ public class WorkReportImportService(
             .Select(x => (x.FormId, x.Code!.Trim().ToUpperInvariant()))
             .ToHashSet();
 
-        var materialActions = new List<MaterialAction>();
-        foreach (var row in materialRows)
-        {
-            if (EvaluateMaterial(row, lookup, newCodes, allNewCodes) is { } action)
-            {
-                materialActions.Add(action);
-            }
-        }
-
-        // (KTV phụ trách) của vật tư: chỉ xem, theo dòng công việc của mã CV
+        // KTV của dòng mới trong file (để kiểm tra KTV ghi ở vật tư gắn mã tạm)
         var newItemEngineers = items
             .Where(x => x.Id is null && TextNormalizer.TrimToNull(x.Code) is not null)
             .GroupBy(x => (x.FormId, Code: x.Code!.Trim().ToUpperInvariant()))
             .ToDictionary(g => g.Key, g => TextNormalizer.TrimToNull(g.First().Engineers));
+
+        var materialActions = new List<MaterialAction>();
         foreach (var row in materialRows)
         {
-            row.Engineers = MaterialEngineers(row, lookup, newItemEngineers);
+            if (EvaluateMaterial(row, lookup, newCodes, allNewCodes, newItemEngineers) is { } action)
+            {
+                materialActions.Add(action);
+            }
         }
 
         var formDtos = forms.Values
@@ -1061,7 +1057,8 @@ public class WorkReportImportService(
         WorkReportImportMaterialRow row,
         Lookup lookup,
         IReadOnlySet<(int, string)> validNewCodes,
-        IReadOnlySet<(int, string)> allNewCodes)
+        IReadOnlySet<(int, string)> allNewCodes,
+        IReadOnlyDictionary<(int FormId, string Code), string?> newItemEngineers)
     {
         ResetResult(row);
         if (!lookup.Forms.TryGetValue(row.FormId, out var state))
@@ -1094,7 +1091,7 @@ public class WorkReportImportService(
                 ["actualQuantity"] = WorkReportImportParser.FormatNumber(web.ActualQuantity),
                 ["note"] = web.Note,
                 ["usageDate"] = web.UsageDate?.ToString("dd/MM/yyyy"),
-                ["purposeCode"] = web.MaterialPurposeCode,
+                ["purposeCode"] = web.MaterialPurposeLabel,
             };
             row.LockedFields = lookup.IsPlan
                 ? ["actualQuantity"]
@@ -1129,6 +1126,15 @@ public class WorkReportImportService(
 
             if (row.ChangedFields.Count == 0)
             {
+                // Không đổi gì nhưng KTV ghi sai vẫn báo để người dùng sửa
+                var webCode = web.WorkItemCode.Trim().ToUpperInvariant();
+                if (MaterialEngineerError(row, webCode, state, lookup, newItemEngineers) is { } unchangedError)
+                {
+                    row.Errors = new Dictionary<string, string[]> { ["engineers"] = [unchangedError] };
+                    row.Status = WorkReportImportStatuses.Error;
+                    return null;
+                }
+
                 row.Status = WorkReportImportStatuses.Unchanged;
                 return null;
             }
@@ -1203,6 +1209,7 @@ public class WorkReportImportService(
             }
         }
 
+        // Mục đích: khớp danh mục (BTBD, BTSC…) thì gắn danh mục; xưởng ghi khác thì lưu nguyên chữ (03/12/2026)
         if (Value("purposeCode") is { } purposeCode)
         {
             if (lookup.Purposes.TryGetValue(TextNormalizer.ToKey(purposeCode), out var purpose))
@@ -1216,8 +1223,14 @@ public class WorkReportImportService(
             }
             else
             {
-                errors["purposeCode"] = [$"Mục đích \"{purposeCode}\" không có trong danh sách (BTBD, BTSC…)."];
+                request.MaterialPurposeText = purposeCode;
+                row.Warnings.Add($"Mục đích \"{purposeCode}\" không có trong danh mục (BTBD, BTSC…): lưu dạng chữ.");
             }
+        }
+
+        if (MaterialEngineerError(row, code, state, lookup, newItemEngineers) is { } engineerError)
+        {
+            errors["engineers"] = [engineerError];
         }
 
         try
@@ -1256,32 +1269,44 @@ public class WorkReportImportService(
     }
 
     /// <summary>
-    /// KTV phụ trách hiện ở vật tư: KTV của dòng công việc web có mã CV đó (dòng cũ chưa lưu KTV: KTV của tổ/kíp); mã của
-    /// dòng mới trong file / nội dung dán: KTV ghi ở dòng đó (trống = người nhập); không tìm được dòng: KTV của tổ/kíp.
+    /// KTV phụ trách ghi ở vật tư (file / nội dung dán, 03/12/2026): không lưu (KTV theo dòng công việc) nhưng mỗi tên phải
+    /// là KTV của dòng công việc có mã CV đó — dòng web (dòng cũ chưa lưu KTV: KTV của tổ/kíp) hoặc dòng mới trong file
+    /// (KTV ghi ở dòng đó, trống = người nhập). Sai tên → lỗi, chặn lưu tới khi sửa. Ô trống / mã CV không tìm được: không
+    /// kiểm tra (mã CV đã báo lỗi riêng).
     /// </summary>
-    private static string? MaterialEngineers(
+    private static string? MaterialEngineerError(
         WorkReportImportMaterialRow row,
+        string? code,
+        FormState state,
         Lookup lookup,
         IReadOnlyDictionary<(int FormId, string Code), string?> newItemEngineers)
     {
-        if (!lookup.Forms.TryGetValue(row.FormId, out var state))
+        if (TextNormalizer.TrimToNull(row.Engineers) is not { } text || code is null)
         {
             return null;
         }
 
-        var code = (TextNormalizer.TrimToNull(row.WorkItemCode) ?? row.WebValues.GetValueOrDefault("workItemCode"))
-            ?.Trim().ToUpperInvariant();
-        if (code is not null && state.ItemsByCode.TryGetValue(code, out var item))
+        string? expected;
+        if (state.ItemsByCode.TryGetValue(code, out var item))
         {
-            return item.Engineers.Count > 0 ? string.Join(", ", item.Engineers.Select(x => x.FullName)) : state.Form.EngineerNames;
+            expected = item.Engineers.Count > 0
+                ? string.Join(", ", item.Engineers.Select(x => x.FullName))
+                : state.Form.EngineerNames;
+        }
+        else if (newItemEngineers.TryGetValue((row.FormId, code), out var engineers))
+        {
+            expected = engineers ?? lookup.CurrentEngineer?.FullName ?? state.Form.EngineerNames;
+        }
+        else
+        {
+            return null;
         }
 
-        if (code is not null && newItemEngineers.TryGetValue((row.FormId, code), out var engineers))
-        {
-            return engineers ?? lookup.CurrentEngineer?.FullName ?? state.Form.EngineerNames;
-        }
-
-        return state.Form.EngineerNames;
+        var allowed = SplitNames(expected ?? string.Empty).Select(TextNormalizer.ToKey).ToHashSet();
+        var wrong = SplitNames(text).Where(x => !allowed.Contains(TextNormalizer.ToKey(x))).ToList();
+        return wrong.Count == 0
+            ? null
+            : $"{string.Join(", ", wrong)} không có mã công việc này. Vui lòng chọn lại.";
     }
 
     // ===== Hỗ trợ =====
@@ -1568,8 +1593,7 @@ public class WorkReportImportService(
         {
             errors["engineers"] =
             [
-                $"Không phải kỹ sư được phân công tổ/kíp: {string.Join(", ", unknown)}. " +
-                $"Chọn trong: {string.Join(", ", options.Values.SelectMany(x => x).Select(x => x.FullName))}.",
+                $"Không phải kỹ sư được phân công tổ/kíp.",
             ];
             return null;
         }
