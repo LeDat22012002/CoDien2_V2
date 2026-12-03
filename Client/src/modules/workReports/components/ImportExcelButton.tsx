@@ -5,6 +5,7 @@ import {
 } from "@ant-design/icons";
 import { Alert, Button, Modal, Steps, Tooltip, Typography, Upload } from "antd";
 import { useState } from "react";
+import { LoadingOverlay } from "@/shared/components/LoadingOverlay";
 import { notify } from "@/shared/utils/notify";
 import {
   downloadWorkReportImportTemplate,
@@ -45,7 +46,9 @@ export const ImportExcelButton = ({
       notify.success("Đã tải file mẫu.");
     } catch (error) {
       notify.error(
-        error instanceof Error ? error.message : "Tải file mẫu không thành công.",
+        error instanceof Error
+          ? error.message
+          : "Tải file mẫu không thành công.",
       );
     } finally {
       setDownloading(false);
@@ -97,7 +100,8 @@ export const ImportExcelButton = ({
                 <div className="mb-2 flex flex-col gap-2">
                   <Typography.Text type="secondary">
                     Gồm các tổ/kíp bạn được nhập, dữ liệu đang có trên web và
-                    dòng trống để điền thêm. Xem sheet “HD NHẬP LIỆU” trong file.
+                    dòng trống để điền thêm. Xem sheet “HD NHẬP LIỆU” trong
+                    file.
                   </Typography.Text>
                   <div>
                     <Button
@@ -159,6 +163,11 @@ export const ImportExcelButton = ({
           title="Nên tải file mẫu mới mỗi lần nhập: dòng bị sửa trên web sau khi tải file được giữ bản web (trừ khi chọn ghi đè)."
         />
       </Modal>
+      {/* Đọc + kiểm tra file trên Server (có thể vài giây): loading dùng chung như trang đăng nhập */}
+      <LoadingOverlay
+        show={previewMutation.isPending}
+        message="Đang đọc và kiểm tra file..."
+      />
       {preview && (
         <ImportPreviewModal
           key={previewKey}

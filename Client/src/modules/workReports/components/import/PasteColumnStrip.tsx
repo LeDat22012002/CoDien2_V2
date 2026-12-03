@@ -1,0 +1,101 @@
+import { ExclamationCircleOutlined } from "@ant-design/icons";
+import { Alert, Select, Tooltip, Typography } from "antd";
+import type {
+  WorkReportPasteColumn,
+  WorkReportPasteField,
+} from "@/modules/workReports/types/workReports";
+
+/** Giá trị "Bỏ qua cột này" trong ô chọn (null không dùng làm value của Select được). */
+const SKIP_VALUE = 0;
+
+/** Rút gọn giá trị mẫu để người dùng nhận ra cột. */
+const shortSample = (value?: string | null) => {
+  const text = (value ?? "").replace(/\s+/g, " ").trim();
+  return text.length > 24 ? `${text.slice(0, 24)}…` : text;
+};
+
+/**
+ * Dải "Cột dán → Cột mẫu" (dán từ Excel): chỉ hiện khi có cột đoán chưa chắc / không nhận ra (hoặc người dùng đã chọn
+ * lại). Mỗi cột có dữ liệu: "Cột n · giá trị mẫu → [cột mẫu ▾]"; cột đoán chưa chắc nền vàng (rê chuột: lý do).
+ * Đổi cột mẫu → onChange(mapping cả hàng) → Server đọc lại nội dung dán theo cách ghép mới.
+ */
+export const PasteColumnStrip = ({
+  columns,
+  fields,
+  disabled,
+  onChange,
+}: {
+  columns: WorkReportPasteColumn[];
+  fields: WorkReportPasteField[];
+  disabled?: boolean;
+  onChange: (mapping: (number | null)[]) => void;
+}) => {
+  const options = [
+    { value: SKIP_VALUE, label: "Bỏ qua cột này" },
+    ...fields.map((field) => ({ value: field.no, label: field.label })),
+  ];
+
+  const change = (index: number, value: number) =>
+    onChange(
+      columns.map((column) =>
+        column.index === index
+          ? value === SKIP_VALUE
+            ? null
+            : value
+          : (column.fieldNo ?? null),
+      ),
+    );
+
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      icon={<ExclamationCircleOutlined />}
+      title={
+        <div className="flex flex-col gap-1">
+          <Typography.Text>
+            Kiểm tra cách nhận cột: ô nền vàng là cột hệ thống đoán theo thứ tự,
+            chọn lại nếu sai.
+          </Typography.Text>
+          <div className="flex flex-wrap gap-x-3 gap-y-1.5">
+            {columns
+              .filter((column) => column.confidence !== "EMPTY")
+              .map((column) => {
+                const unsure =
+                  column.confidence === "LOW" || column.fieldNo == null;
+                return (
+                  <Tooltip key={column.index} title={column.reason}>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${
+                        unsure ? "bg-(--ant-color-warning-bg-hover)" : ""
+                      }`}
+                    >
+                      <span className="font-semibold">
+                        Cột {column.index + 1}
+                      </span>
+                      {column.sample && (
+                        <span className="text-text-secondary">
+                          ({shortSample(column.header ?? column.sample)})
+                        </span>
+                      )}
+                      →
+                      <Select<number>
+                        size="small"
+                        aria-label={`Cột mẫu của cột dán ${column.index + 1}`}
+                        value={column.fieldNo ?? SKIP_VALUE}
+                        options={options}
+                        disabled={disabled}
+                        onChange={(value) => change(column.index, value)}
+                        popupMatchSelectWidth={false}
+                        className="min-w-36"
+                      />
+                    </span>
+                  </Tooltip>
+                );
+              })}
+          </div>
+        </div>
+      }
+    />
+  );
+};

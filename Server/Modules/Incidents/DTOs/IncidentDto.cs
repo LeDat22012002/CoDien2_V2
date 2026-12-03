@@ -167,6 +167,16 @@ public class IncidentFilterRequest : PagedRequest
     public string? SortDirection { get; set; }
 }
 
+/// <summary>
+/// Xuất Excel theo năm: Year lọc theo thời điểm nhận thông tin (thiếu thì lấy thời điểm nhập),
+/// nên gồm cả dữ liệu import. Bỏ trống Year = năm hiện tại; bỏ trống WorkshopId = mọi xưởng.
+/// </summary>
+public class IncidentExportFilterRequest
+{
+    public int? Year { get; set; }
+    public int? WorkshopId { get; set; }
+}
+
 /// <summary>Cấu hình đọc 1 sheet khi import; cột đánh số từ 1 (A = 1), 0 = không đọc cột đó.</summary>
 public class IncidentImportSheetConfig
 {

@@ -4,7 +4,8 @@ namespace Server.Modules.WorkReports.DTOs;
 /// Có mặt so với nhân lực quy đổi của 1 tổ/kíp (hoặc tổng xưởng) trong 1 khoảng ngày (01/12/2026).
 /// Có mặt = quân số − vắng; quy đổi ngày = phút công việc ngày đó ÷ công ngày (HC 450, KIP ≈ 352,49).
 /// Khoảng nhiều ngày: có mặt bình quân = quân số − lượt vắng ÷ số ngày làm (HC bỏ Chủ nhật).
-/// Vượt (IsOverloaded) khi quy đổi khoảng > có mặt bình quân, hoặc có ít nhất 1 ngày quy đổi > có mặt.
+/// Vượt (IsOverloaded) khi quy đổi cả khoảng > có mặt bình quân (03/12/2026: không tính ngày lẻ bên trong khoảng;
+/// từng ngày xem Days[].IsOverloaded hoặc lọc đúng 1 ngày).
 /// </summary>
 public class WorkAttendanceDto
 {

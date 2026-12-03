@@ -35,6 +35,10 @@ public interface IIncidentService
 
     Task DeleteAsync(int id, CancellationToken cancellationToken);
 
+    /// <summary>File Excel cùng bố cục cột với mẫu import (tất cả xưởng 1 sheet). Trả nội dung và tên file.</summary>
+    Task<(byte[] Content, string FileName)> ExportExcelAsync(
+        IncidentExportFilterRequest filter, CancellationToken cancellationToken);
+
     Task<IncidentImportResultDto> ImportExcelAsync(
         IFormFile file, IReadOnlyList<IncidentImportSheetConfig> configs, CancellationToken cancellationToken);
 }

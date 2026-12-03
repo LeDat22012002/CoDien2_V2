@@ -19,6 +19,12 @@ public interface IWorkReportImportService
     /// <summary>Kiểm tra lại dữ liệu (đã sửa ở màn xem trước); không ghi DB.</summary>
     Task<WorkReportImportPreviewDto> ValidateAsync(WorkReportImportDataDto data, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Dán từ Excel (1 tổ/kíp): nhận dạng dòng + cột của nội dung copy từ file mẫu → dữ liệu xem trước (kiểm tra lại /
+    /// lưu bằng <see cref="ValidateAsync"/> / <see cref="CommitAsync"/>), không ghi DB. HUONG_DAN mục 33.
+    /// </summary>
+    Task<WorkReportPastePreviewDto> PasteAsync(WorkReportPasteRequest request, CancellationToken cancellationToken);
+
     /// <summary>Kiểm tra lại rồi lưu các dòng mới / sửa hợp lệ trong 1 transaction (lỗi bất kỳ → không lưu gì).</summary>
     Task<WorkReportImportResultDto> CommitAsync(WorkReportImportDataDto data, CancellationToken cancellationToken);
 }

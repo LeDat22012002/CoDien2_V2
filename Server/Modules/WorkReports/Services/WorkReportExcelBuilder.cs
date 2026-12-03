@@ -1,3 +1,4 @@
+using System.Text;
 using ClosedXML.Excel;
 using Server.Modules.WorkReports.DTOs;
 using Server.Modules.WorkReports.Entities;
@@ -631,21 +632,31 @@ public static partial class WorkReportExcelBuilder
     private static string FormatMinutes(decimal? minutes) =>
         minutes is { } value ? value.ToString("#,##0.##", VietnameseNumber) : "—";
 
-    /// <summary>Tên sheet hợp lệ (≤ 31 ký tự, bỏ []:*?/\) và không trùng.</summary>
+    /// <summary>
+    /// Tên sheet hợp lệ (≤ 31 ký tự, bỏ []:*?/\) và không trùng.
+    /// 03/12/2026: chuẩn hóa Unicode dựng sẵn (NFC) trước khi cắt (tên tổ hợp dấu không bị cắt giữa chữ) và bỏ khoảng
+    /// trắng cuối sau khi cắt — vd "Tổ Cơ khí - Trạm bơm nước, cầu trục - Lò cao 3, 4" cắt 31 ký tự còn "…cầu " (dấu cách
+    /// cuối), ô _META đọc lại bị bỏ dấu cách nên nhập file báo "Không tìm thấy sheet".
+    /// </summary>
     private static string UniqueSheetName(string name, HashSet<string> used)
     {
-        var cleaned = new string(name.Where(x => !"[]:*?/\\".Contains(x)).ToArray()).Trim().Trim('\'');
+        var cleaned = new string(name.Normalize(NormalizationForm.FormC)
+                .Where(x => !"[]:*?/\\".Contains(x)).ToArray())
+            .Trim().Trim('\'').Trim();
         if (cleaned.Length == 0)
         {
             cleaned = "Tổ";
         }
 
-        var candidate = cleaned.Length > 31 ? cleaned[..31] : cleaned;
+        static string Cut(string value, int length) =>
+            value.Length > length ? value[..length].TrimEnd().TrimEnd('\'') : value;
+
+        var candidate = Cut(cleaned, 31);
         var suffix = 2;
         while (!used.Add(candidate))
         {
             var tail = $" ({suffix++})";
-            candidate = (cleaned.Length + tail.Length > 31 ? cleaned[..(31 - tail.Length)] : cleaned) + tail;
+            candidate = Cut(cleaned, 31 - tail.Length) + tail;
         }
 
         return candidate;

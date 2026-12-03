@@ -14,6 +14,7 @@ import {
   Button,
   Checkbox,
   ConfigProvider,
+  DatePicker,
   Input,
   Modal,
   Popconfirm,
@@ -30,11 +31,14 @@ import {
 import type { ColumnType } from "antd/es/table";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { LoadingOverlay } from "@/shared/components/LoadingOverlay";
+import dayjs from "@/shared/utils/dayjs";
 import { formatNumber } from "@/shared/utils/format";
 import { notify } from "@/shared/utils/notify";
 import { WHOLE_UNIT_LABEL } from "@/modules/workReports/constants/workReportOptions";
@@ -48,8 +52,11 @@ import {
 import { wholeGroupLabel } from "@/modules/workReports/utils/workReportUtils";
 import {
   useCommitWorkReportImport,
+  useCommitWorkReportPaste,
   useValidateWorkReportImport,
+  useValidateWorkReportPaste,
 } from "@/modules/workReports/hooks/useWorkReportQueries";
+import { PasteColumnStrip } from "@/modules/workReports/components/import/PasteColumnStrip";
 import type {
   WorkCategory,
   WorkReportImportCounts,
@@ -59,6 +66,9 @@ import type {
   WorkReportImportPreview,
   WorkReportImportRowBase,
   WorkReportImportStatus,
+  WorkReportPasteColumn,
+  WorkReportPasteField,
+  WorkReportPasteKind,
 } from "@/modules/workReports/types/workReports";
 
 /**
@@ -86,7 +96,7 @@ const STATUS_META: Record<
   },
   ERROR: {
     label: "Lỗi",
-    hint: "Sửa ô viền đỏ (tự kiểm tra lại), xóa dòng mới hoặc tích Bỏ qua.",
+    hint: "",
     icon: <CloseCircleFilled className="text-error" />,
   },
   CONFLICT: {
@@ -262,8 +272,8 @@ const itemColumnsOf = (
 ];
 
 /**
- * Sheet VẬT TƯ SỬ DỤNG: số cột như file. Cột KTV phụ trách của file không nhập lại (lấy theo dòng công việc) nên không
- * hiện; các cột sau giữ đúng số (n) của file để đối chiếu.
+ * Sheet VẬT TƯ SỬ DỤNG: số cột (n) như file để đối chiếu. Kế hoạch: Số lượng (kế hoạch); báo cáo: chỉ Số lượng thực tế
+ * (cột kế hoạch (6) của file không hiện). KTV phụ trách chỉ xem, theo dòng công việc của mã CV (Server điền).
  */
 const materialColumnsOf = (
   isPlan: boolean,
@@ -287,22 +297,26 @@ const materialColumnsOf = (
       left: true,
     },
     { no: 5, group: "ĐVT", excelWidth: 10.4, field: "uom" },
+    isPlan
+      ? {
+          no: 6,
+          group: "Số lượng kế hoạch",
+          excelWidth: 12,
+          field: "plannedQuantity",
+        }
+      : {
+          no: 7,
+          group: "Số lượng thực tế",
+          excelWidth: 12,
+          field: "actualQuantity",
+        },
     {
-      no: 6,
-      group: isPlan ? "Số lượng" : "Số lượng kế hoạch",
-      excelWidth: 12,
-      field: "plannedQuantity",
+      no: after,
+      group: "KTV phụ trách",
+      excelWidth: 20.4,
+      field: "engineers",
+      readOnly: true,
     },
-    ...(isPlan
-      ? []
-      : [
-          {
-            no: 7,
-            group: "Số lượng thực tế",
-            excelWidth: 12,
-            field: "actualQuantity",
-          } as SheetColumn<WorkReportImportMaterialRow>,
-        ]),
     {
       no: after + 1,
       group: "Ghi chú",
@@ -365,7 +379,12 @@ const itemSheetRows = (
     name: string,
     groupRows: WorkReportImportItemRow[],
   ) => {
-    result.push({ kind: "category", key: `cat-${form.formId}-${key}`, label, name });
+    result.push({
+      kind: "category",
+      key: `cat-${form.formId}-${key}`,
+      label,
+      name,
+    });
     groupRows.forEach((row, index) =>
       result.push({ kind: "data", key: row.key, row, tt: index + 1 }),
     );
@@ -467,11 +486,36 @@ const countWorkers = (values: string[], form?: WorkReportImportForm) => {
 
 /** Ngày trong ô (7) "dd/MM/yyyy" (hoặc khoảng ngày cũ) → [bắt đầu, kết thúc] dạng yyyy-MM-dd. */
 const dateRangeOf = (text?: string | null): [string, string] | undefined => {
-  const found = [...(text ?? "").matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{4})/g)].map(
+  const found = [
+    ...(text ?? "").matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{4})/g),
+  ].map(
     ([, day, month, year]) =>
       `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`,
   );
   return found.length > 0 ? [found[0], found[found.length - 1]] : undefined;
+};
+
+/** Định dạng ngày trong ô như file Excel. */
+const CELL_DATE_FORMAT = "DD/MM/YYYY";
+
+/** yyyy-MM-dd → "dd/MM/yyyy" (ghi lại vào ô như gõ tay trong file). */
+const cellDateText = (iso: string) => dayjs(iso).format(CELL_DATE_FORMAT);
+
+/**
+ * Ô ngày → [bắt đầu, kết thúc] yyyy-MM-dd cho lịch chọn; hiểu cả khoảng thiếu năm ở ngày đầu
+ * ("16/11 – 18/11/2026": năm lấy theo ngày cuối).
+ */
+const pickerRangeOf = (text?: string | null): [string, string] | undefined => {
+  const found = [
+    ...(text ?? "").matchAll(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/g),
+  ];
+  const year = [...found].reverse().find((match) => match[3])?.[3];
+  if (found.length === 0 || !year) return undefined;
+  const dates = found.map(
+    ([, day, month, ofYear]) =>
+      `${ofYear ?? year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`,
+  );
+  return [dates[0], dates[dates.length - 1]];
 };
 
 /** Báo cáo: họ tên nhân viên tổ/kíp vắng (tab Nhân sự tổ) trong ngày của dòng → chữ đỏ ở ô (9). */
@@ -515,8 +559,106 @@ const countText = (counts: WorkReportImportCounts) =>
     .filter(Boolean)
     .join(" · ") || "Không có dòng";
 
+/**
+ * Ô (9) Tên người thực hiện: các thẻ tên xếp liền trên 1 dòng, hết chỗ mới xuống dòng (bỏ lề trái/phải của ô chọn,
+ * khoảng cách giữa các thẻ nhỏ) — như chữ trong ô Excel.
+ */
+const WORKER_SELECT_CLASS = [
+  "w-full",
+  "[&_.ant-select-selector]:px-0! [&_.ant-select-content]:px-0!",
+  "[&_.ant-select-selection-overflow]:flex-wrap [&_.ant-select-selection-overflow]:gap-y-0.5",
+  "[&_.ant-select-selection-overflow-item]:max-w-full",
+].join(" ");
+
 /** Ô chú thích màu (như ô Excel). */
-const LegendSwatch = ({ style, label }: { style: CSSProperties; label: string }) => (
+/**
+ * Modal toàn màn hình, không bo góc; chỉ thân bảng cuộn (modal không có thanh cuộn).
+ * Chuỗi flex: .ant-modal → khung (antd 6: .ant-modal-container, cũ: .ant-modal-content) → .ant-modal-body → Tabs → bảng.
+ */
+const FULLSCREEN_MODAL_CLASS = [
+  "[&_.ant-modal-wrap]:overflow-hidden!",
+  "[&_.ant-modal]:top-0! [&_.ant-modal]:m-0! [&_.ant-modal]:max-w-none! [&_.ant-modal]:p-0! [&_.ant-modal]:h-dvh",
+  "[&_.ant-modal-container]:flex [&_.ant-modal-container]:h-dvh [&_.ant-modal-container]:flex-col [&_.ant-modal-container]:rounded-none!",
+  "[&_.ant-modal-content]:flex [&_.ant-modal-content]:h-dvh [&_.ant-modal-content]:flex-col [&_.ant-modal-content]:rounded-none!",
+  "[&_.ant-modal-header]:shrink-0 [&_.ant-modal-footer]:shrink-0",
+  "[&_.ant-modal-body]:flex [&_.ant-modal-body]:min-h-0 [&_.ant-modal-body]:flex-1 [&_.ant-modal-body]:flex-col [&_.ant-modal-body]:overflow-hidden",
+  // Bảng, nút tab cũng vuông góc
+  "[&_.ant-table]:rounded-none! [&_.ant-table-container]:rounded-none! [&_.ant-table-title]:rounded-none!",
+  "[&_.ant-table-thead>tr>th]:rounded-none!",
+].join(" ");
+
+/**
+ * Tab sheet ở đáy (như Excel): cao hết phần còn lại, nội dung tab đang mở là khung flex cho bảng.
+ * Tab đang chọn nền xanh nhạt, chữ + viền màu chính, chữ đậm; tab khác nền xám.
+ * Tắt hiệu ứng chuyển màu của antd (bảng lớn làm hiệu ứng bị trễ ~1s): đổi màu cùng lúc với đổi bảng.
+ */
+const SHEET_TABS_CLASS = [
+  "flex min-h-0 flex-1 flex-col",
+  "[&>.ant-tabs-nav]:mt-1! [&>.ant-tabs-nav]:mb-0!",
+  "[&>.ant-tabs-body-holder]:flex [&>.ant-tabs-body-holder]:min-h-0 [&>.ant-tabs-body-holder]:flex-1 [&>.ant-tabs-body-holder]:flex-col",
+  "[&>.ant-tabs-body-holder>.ant-tabs-body]:flex [&>.ant-tabs-body-holder>.ant-tabs-body]:min-h-0 [&>.ant-tabs-body-holder>.ant-tabs-body]:flex-1 [&>.ant-tabs-body-holder>.ant-tabs-body]:flex-col",
+  "[&>.ant-tabs-body-holder>.ant-tabs-body>.ant-tabs-content-active]:flex [&>.ant-tabs-body-holder>.ant-tabs-body>.ant-tabs-content-active]:min-h-0 [&>.ant-tabs-body-holder>.ant-tabs-body>.ant-tabs-content-active]:flex-1 [&>.ant-tabs-body-holder>.ant-tabs-body>.ant-tabs-content-active]:flex-col",
+  // antd cũ: .ant-tabs-content-holder > .ant-tabs-content > .ant-tabs-tabpane-active
+  "[&>.ant-tabs-content-holder]:flex [&>.ant-tabs-content-holder]:min-h-0 [&>.ant-tabs-content-holder]:flex-1 [&>.ant-tabs-content-holder]:flex-col",
+  "[&>.ant-tabs-content-holder>.ant-tabs-content]:h-full [&_.ant-tabs-tabpane-active]:flex [&_.ant-tabs-tabpane-active]:h-full [&_.ant-tabs-tabpane-active]:flex-col",
+  "[&_.ant-tabs-tab]:rounded-none! [&_.ant-tabs-tab]:bg-(--ant-color-fill-tertiary)! [&_.ant-tabs-tab]:px-4!",
+  "[&_.ant-tabs-tab]:transition-none! [&_.ant-tabs-tab-btn]:transition-none!",
+  "[&_.ant-tabs-tab-active]:bg-(--ant-color-primary-bg)! [&_.ant-tabs-tab-active]:border-(--ant-color-primary-border)!",
+  "[&_.ant-tabs-tab-active_.ant-tabs-tab-btn]:text-(--ant-color-primary)! [&_.ant-tabs-tab-active_.ant-tabs-tab-btn]:font-semibold",
+].join(" ");
+
+/**
+ * Khung bảng cao hết chỗ còn lại: đo chiều cao khung trừ tiêu đề sheet + hàng tiêu đề cột → scroll.y,
+ * để chỉ thân bảng cuộn (đo lại khi đổi cỡ màn hình / mở tab).
+ */
+const FillTable = ({
+  children,
+}: {
+  children: (scrollY: number) => ReactNode;
+}) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [scrollY, setScrollY] = useState(300);
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const fixed = [".ant-table-title", ".ant-table-header", ".ant-table-thead"]
+      .slice(0, container.querySelector(".ant-table-header") ? 2 : 3)
+      .reduce(
+        (sum, selector) =>
+          sum +
+          (container.querySelector<HTMLElement>(selector)?.offsetHeight ?? 0),
+        0,
+      );
+    const next = Math.max(container.clientHeight - fixed - 2, 120);
+    if (next !== scrollY) setScrollY(next);
+  });
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return undefined;
+    // Đổi cỡ khung (đổi cỡ màn hình, tab ẩn → hiện): render lại để đo
+    const observer = new ResizeObserver(() =>
+      setScrollY((value) => value + 0.001),
+    );
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={containerRef} className="min-h-0 flex-1 overflow-hidden">
+      {children(Math.round(scrollY))}
+    </div>
+  );
+};
+
+const LegendSwatch = ({
+  style,
+  label,
+}: {
+  style: CSSProperties;
+  label: string;
+}) => (
   <span className="inline-flex items-center gap-1">
     <span
       className="inline-block h-3.5 w-5 border border-solid"
@@ -526,10 +668,29 @@ const LegendSwatch = ({ style, label }: { style: CSSProperties; label: string })
   </span>
 );
 
+/** Dán từ Excel: cách ghép cột + đọc lại theo cách ghép người dùng chọn. */
+export interface PasteReview {
+  kind: WorkReportPasteKind;
+  columns: WorkReportPasteColumn[];
+  fields: WorkReportPasteField[];
+  /** Có cột đoán chưa chắc → hiện dải "Cột dán → Cột mẫu". */
+  needsColumnReview: boolean;
+  warnings: string[];
+  /** Đọc lại nội dung dán với cách ghép cột mới (cha gọi API rồi dựng lại modal). */
+  onRemap: (mapping: (number | null)[]) => void;
+  /** Đang đọc lại. */
+  remapping?: boolean;
+}
+
 interface ImportPreviewModalProps {
   /** Kết quả xem trước lần đầu (đổi file → component được dựng lại bằng key). */
   preview: WorkReportImportPreview;
   onClose: () => void;
+  /**
+   * Dán từ Excel (03/12/2026): chỉ 1 tab (tổ/kíp đang dán hoặc VẬT TƯ), dải ghép cột khi cần; kiểm tra lại / lưu qua
+   * API paste/*. Không có = nhập file.
+   */
+  paste?: PasteReview;
 }
 
 /**
@@ -544,6 +705,7 @@ interface ImportPreviewModalProps {
 export const ImportPreviewModal = ({
   preview,
   onClose,
+  paste,
 }: ImportPreviewModalProps) => {
   const { modal } = App.useApp();
   const [data, setData] = useState(preview);
@@ -551,8 +713,13 @@ export const ImportPreviewModal = ({
   const [isDirty, setIsDirty] = useState(false);
   // Mặc định xem đủ sheet như file; "Thay đổi / lỗi" để rà nhanh
   const [filter, setFilter] = useState<"noteworthy" | "all">("all");
-  const validateMutation = useValidateWorkReportImport();
-  const commitMutation = useCommitWorkReportImport();
+  // Nhập file / dán từ Excel: cùng logic kiểm tra + lưu ở Server, khác API (dán chỉ cần quyền thêm / sửa)
+  const fileValidate = useValidateWorkReportImport();
+  const fileCommit = useCommitWorkReportImport();
+  const pasteValidate = useValidateWorkReportPaste();
+  const pasteCommit = useCommitWorkReportPaste();
+  const validateMutation = paste ? pasteValidate : fileValidate;
+  const commitMutation = paste ? pasteCommit : fileCommit;
   const isPlan = data.phase === "PLAN";
   const isBusy = commitMutation.isPending;
   const validate = validateMutation.mutateAsync;
@@ -678,7 +845,7 @@ export const ImportPreviewModal = ({
         result.updatedMaterials && `sửa ${result.updatedMaterials} vật tư`,
       ].filter(Boolean);
       notify.success(
-        `Đã nhập Excel: ${parts.join(", ") || "không có thay đổi"}.` +
+        `${paste ? "Đã lưu dữ liệu dán" : "Đã nhập Excel"}: ${parts.join(", ") || "không có thay đổi"}.` +
           (result.notSaved ? ` ${result.notSaved} dòng không lưu.` : ""),
       );
       onClose();
@@ -818,9 +985,7 @@ export const ImportPreviewModal = ({
     const align = def.left ? "text-left" : "text-center";
     const tooltip = [
       state.isChanged && `Trên web: ${state.web || "(trống)"}`,
-      state.isFieldLocked &&
-        !def.readOnly &&
-        "Chỉ xem: giữ như web (sửa trong file bị bỏ qua)",
+      state.isFieldLocked && !def.readOnly && "Hợp lệ.",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -836,7 +1001,9 @@ export const ImportPreviewModal = ({
         mode="tags"
         variant="borderless"
         aria-label={def.sub ?? def.group}
-        className="w-full"
+        // Tên nằm trên 1 dòng, chỉ xuống dòng khi vượt độ rộng cột: thẻ tên gọn, bỏ mũi tên và lề thừa để đủ chỗ
+        className={WORKER_SELECT_CLASS}
+        suffixIcon={null}
         placeholder="Chọn hoặc gõ tên"
         value={workerValues(state.value, formOf(row.formId))}
         options={workerOptionsOf(
@@ -855,16 +1022,14 @@ export const ImportPreviewModal = ({
               closable={closable}
               onClose={onClose}
               title={
-                absent
-                  ? "Vắng ngày này (tab Nhân sự tổ): đổi người khác"
-                  : undefined
+                absent ? "Nhân sự vắn vui lòng đổi người khác!" : undefined
               }
               style={
                 absent
                   ? { color: EXCEL_COLORS.red, borderColor: EXCEL_COLORS.red }
                   : undefined
               }
-              className="me-1"
+              className="m-0! me-0.5! px-1! text-xs! leading-5!"
             >
               {label}
             </Tag>
@@ -901,6 +1066,45 @@ export const ImportPreviewModal = ({
         options={engineerOptionsOf(row.formId, splitNames(state.value))}
         onChange={(names: string[]) => onChange(names.join(", "))}
       />
+    ) : def.field === "dates" || def.field === "usageDate" ? (
+      // Ngày: chọn trên lịch (không gõ tay), ghi vào ô dạng dd/MM/yyyy như file. Ô cũ ghi khoảng ngày → chọn khoảng
+      (() => {
+        const range = pickerRangeOf(state.value);
+        const isRange = !!range && range[0] !== range[1];
+        return isRange ? (
+          <DatePicker.RangePicker
+            variant="borderless"
+            aria-label={def.sub ?? def.group}
+            format={CELL_DATE_FORMAT}
+            inputReadOnly
+            allowClear={false}
+            className="w-full px-0!"
+            value={[dayjs(range[0]), dayjs(range[1])]}
+            onChange={(values) =>
+              onChange(
+                values?.[0] && values[1]
+                  ? values[0].isSame(values[1], "day")
+                    ? cellDateText(values[0].format("YYYY-MM-DD"))
+                    : `${cellDateText(values[0].format("YYYY-MM-DD"))} - ${cellDateText(values[1].format("YYYY-MM-DD"))}`
+                  : "",
+              )
+            }
+          />
+        ) : (
+          <DatePicker
+            variant="borderless"
+            aria-label={def.sub ?? def.group}
+            format={CELL_DATE_FORMAT}
+            inputReadOnly
+            placeholder="Chọn ngày"
+            className="w-full px-0!"
+            value={range ? dayjs(range[0]) : null}
+            onChange={(value) =>
+              onChange(value ? value.format(CELL_DATE_FORMAT) : "")
+            }
+          />
+        );
+      })()
     ) : def.multiline ? (
       <Input.TextArea
         variant="borderless"
@@ -942,7 +1146,10 @@ export const ImportPreviewModal = ({
     defs: SheetColumn<T>[],
     onChange: (key: string, patch: Partial<T>) => void,
   ): TableColumnsType<SheetRow<T>> => {
-    const leaf = (def: SheetColumn<T>, index: number): ColumnType<SheetRow<T>> => ({
+    const leaf = (
+      def: SheetColumn<T>,
+      index: number,
+    ): ColumnType<SheetRow<T>> => ({
       key: `c${def.no}`,
       title: `(${def.no})`,
       width: excelPx(def.excelWidth),
@@ -1027,7 +1234,8 @@ export const ImportPreviewModal = ({
     fixed: "left",
     align: "center",
     onCell: () => ({ style: { background: EXCEL_COLORS.computed } }),
-    render: (_, record) => (record.kind === "data" ? record.row.sheetRow : null),
+    render: (_, record) =>
+      record.kind === "data" ? record.row.sheetRow : null,
   });
 
   /**
@@ -1066,7 +1274,7 @@ export const ImportPreviewModal = ({
                 tabIndex={0}
                 role="img"
                 aria-label={`${meta.label}: ${notes.join(" ")}`}
-                className="inline-flex cursor-help items-center gap-1 text-lg leading-none"
+                className="inline-flex  items-center gap-1 text-lg leading-none"
               >
                 {meta.icon}
                 {row.warnings.length > 0 && (
@@ -1162,34 +1370,38 @@ export const ImportPreviewModal = ({
     width: number,
     empty: string,
   ) => (
-    <ConfigProvider theme={SHEET_TABLE_THEME}>
-      <Table<SheetRow<T>>
-        rowKey="key"
-        size="small"
-        bordered
-        className={EXCEL_SHEET_CLASS}
-        title={() => (
-          <div className="text-center text-base font-bold uppercase">
-            {title}
-          </div>
-        )}
-        columns={columns}
-        dataSource={rows}
-        pagination={false}
-        tableLayout="fixed"
-        scroll={{ x: width, y: "calc(100vh - 380px)" }}
-        rowClassName={(record) => {
-          if (record.kind !== "data")
-            return record.kind === "unit"
-              ? EXCEL_UNIT_ROW_CLASS
-              : EXCEL_CATEGORY_ROW_CLASS;
-          return record.row.skip || record.row.status === "SKIPPED"
-            ? "opacity-60"
-            : "";
-        }}
-        locale={{ emptyText: empty }}
-      />
-    </ConfigProvider>
+    <FillTable>
+      {(scrollY) => (
+        <ConfigProvider theme={SHEET_TABLE_THEME}>
+          <Table<SheetRow<T>>
+            rowKey="key"
+            size="small"
+            bordered
+            className={EXCEL_SHEET_CLASS}
+            title={() => (
+              <div className="text-center text-base font-bold uppercase">
+                {title}
+              </div>
+            )}
+            columns={columns}
+            dataSource={rows}
+            pagination={false}
+            tableLayout="fixed"
+            scroll={{ x: width, y: scrollY }}
+            rowClassName={(record) => {
+              if (record.kind !== "data")
+                return record.kind === "unit"
+                  ? EXCEL_UNIT_ROW_CLASS
+                  : EXCEL_CATEGORY_ROW_CLASS;
+              return record.row.skip || record.row.status === "SKIPPED"
+                ? "opacity-60"
+                : "";
+            }}
+            locale={{ emptyText: empty }}
+          />
+        </ConfigProvider>
+      )}
+    </FillTable>
   );
 
   const unitTabs = data.forms.map((form) => {
@@ -1202,7 +1414,7 @@ export const ImportPreviewModal = ({
         </Badge>
       ),
       children: (
-        <Space orientation="vertical" size={8} className="w-full">
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
           {form.message && (
             <Alert type="warning" showIcon title={form.message} />
           )}
@@ -1215,13 +1427,13 @@ export const ImportPreviewModal = ({
               ? "Tổ/kíp này không có dòng nào trong file."
               : 'Không có dòng thay đổi / lỗi (chọn "Tất cả" để xem mọi dòng).',
           )}
-        </Space>
+        </div>
       ),
     };
   });
 
   // Thứ tự tab như file: VẬT TƯ SỬ DỤNG rồi các tổ/kíp; mở sẵn tổ/kíp đầu tiên
-  const tabs = [
+  const allTabs = [
     {
       key: "materials",
       label: (
@@ -1245,13 +1457,29 @@ export const ImportPreviewModal = ({
     },
     ...unitTabs,
   ];
+  // Dán: chỉ tab đúng loại đang dán (công việc của 1 tổ/kíp, hoặc vật tư)
+  const tabs = paste
+    ? allTabs.filter((tab) =>
+        paste.kind === "MATERIALS"
+          ? tab.key === "materials"
+          : tab.key !== "materials",
+      )
+    : allTabs;
+  const showColumnStrip =
+    !!paste &&
+    (paste.needsColumnReview ||
+      paste.columns.some((column) => column.confidence === "USER"));
 
   return (
     <Modal
       open
-      title={`Xem trước nhập Excel ${isPlan ? "kế hoạch" : "báo cáo"} – ${data.workshopName}`}
+      title={
+        paste
+          ? `Xem trước dữ liệu dán ${paste.kind === "MATERIALS" ? "vật tư" : "công việc"} ${isPlan ? "kế hoạch" : "báo cáo"} – ${data.forms[0]?.unitName ?? data.workshopName}`
+          : `Xem trước nhập Excel ${isPlan ? "kế hoạch" : "báo cáo"} – ${data.workshopName}`
+      }
       width="100vw"
-      style={{ top: 0, maxWidth: "100vw", paddingBottom: 0 }}
+      rootClassName={FULLSCREEN_MODAL_CLASS}
       onCancel={isBusy ? undefined : onClose}
       maskClosable={false}
       destroyOnHidden
@@ -1271,7 +1499,12 @@ export const ImportPreviewModal = ({
         </div>
       }
     >
-      <Space orientation="vertical" size={8} className="w-full">
+      {/* Lưu: loading dùng chung như trang đăng nhập */}
+      <LoadingOverlay
+        show={commitMutation.isPending}
+        message="Đang lưu dữ liệu..."
+      />
+      <div className="flex shrink-0 flex-col gap-2 pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Typography.Text>
             {data.weekLabel}
@@ -1301,7 +1534,10 @@ export const ImportPreviewModal = ({
               </span>
             )}
           </Typography.Text>
-          <Typography.Text type="secondary" className="flex flex-wrap gap-x-3 text-xs">
+          <Typography.Text
+            type="secondary"
+            className="flex flex-wrap gap-x-3 text-xs"
+          >
             <LegendSwatch
               style={{ background: EXCEL_COLORS.computed }}
               label="Tự tính / theo kế hoạch"
@@ -1317,13 +1553,29 @@ export const ImportPreviewModal = ({
             <span style={{ color: EXCEL_COLORS.red }}>Tên đỏ: người vắng</span>
           </Typography.Text>
         </div>
-        <Tabs
-          type="card"
-          tabPlacement="bottom"
-          defaultActiveKey={unitTabs[0]?.key ?? "materials"}
-          items={tabs}
-        />
-      </Space>
+        {paste?.warnings.map((warning) => (
+          <Alert key={warning} type="warning" showIcon title={warning} />
+        ))}
+        {showColumnStrip && paste && (
+          <PasteColumnStrip
+            columns={paste.columns}
+            fields={paste.fields}
+            disabled={paste.remapping || isBusy}
+            onChange={paste.onRemap}
+          />
+        )}
+      </div>
+      <Tabs
+        type="card"
+        tabPlacement="bottom"
+        defaultActiveKey={
+          tabs.find((tab) => tab.key !== "materials")?.key ?? tabs[0]?.key
+        }
+        items={tabs}
+        // Chỉ dựng bảng của tab đang mở (dữ liệu nằm ở state data, đổi tab không mất): chuyển tab nhanh, không trễ
+        destroyOnHidden
+        className={SHEET_TABS_CLASS}
+      />
     </Modal>
   );
 };

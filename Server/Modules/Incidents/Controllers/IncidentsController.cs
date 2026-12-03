@@ -128,6 +128,18 @@ public class IncidentsController(
         return Ok(ApiResponse.Ok("Xóa báo cáo sự cố thành công."));
     }
 
+    /// <summary>
+    /// Xuất Excel theo năm (?year=2026&amp;workshopId=5), cùng bố cục cột với mẫu import, tất cả xưởng chung 1 sheet.
+    /// Năm tính theo thời điểm nhận thông tin (thiếu thì thời điểm nhập). Yêu cầu đăng nhập.
+    /// </summary>
+    [HttpGet("export")]
+    public async Task<IActionResult> ExportExcel(
+        [FromQuery] IncidentExportFilterRequest filter, CancellationToken cancellationToken)
+    {
+        var (content, fileName) = await incidentService.ExportExcelAsync(filter, cancellationToken);
+        return File(content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+    }
+
     /// <summary>configs: JSON mảng cấu hình sheet (sheetName, workshopId, startRow, cột…).</summary>
     [HasPermission(PermissionCodes.Incidents.Manage)]
     [HttpPost("import")]

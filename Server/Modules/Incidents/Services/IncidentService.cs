@@ -230,6 +230,139 @@ public class IncidentService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
+    // ===== Xuất Excel =====
+
+    /// <summary>
+    /// Cùng bố cục cột với mẫu import (cột đặt theo <see cref="IncidentImportSheetConfig"/> mặc định, A = STT),
+    /// tất cả xưởng chung 1 sheet, sắp theo thời điểm nhận thông tin.
+    /// </summary>
+    public async Task<(byte[] Content, string FileName)> ExportExcelAsync(
+        IncidentExportFilterRequest filter, CancellationToken cancellationToken)
+    {
+        var year = filter.Year ?? DateTime.Now.Year;
+        if (year is < 2000 or > 2100)
+        {
+            throw new ValidationException("Dữ liệu không hợp lệ.",
+                new Dictionary<string, string[]> { ["year"] = ["Năm không hợp lệ."] });
+        }
+
+        var items = await incidentRepository.GetForExportAsync(year, filter.WorkshopId, cancellationToken);
+
+        using var workbook = new XLWorkbook();
+        WriteExportSheet(workbook, $"Báo cáo sự cố {year}", items);
+
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+
+        var workshopSuffix = filter.WorkshopId is { } workshopId ? $"_xuong{workshopId}" : string.Empty;
+        return (stream.ToArray(), $"BaoCaoSuCo_{year}{workshopSuffix}.xlsx");
+    }
+
+    private const string ExportDateTimeFormat = "dd/MM/yyyy HH:mm";
+
+    private static void WriteExportSheet(XLWorkbook workbook, string sheetName, IReadOnlyList<IncidentDto> items)
+    {
+        var sheet = workbook.Worksheets.Add(sheetName);
+        var c = new IncidentImportSheetConfig();
+        const int sttColumn = 1;
+        var headerRow = c.StartRow - 1;
+
+        (int Column, string Title)[] headers =
+        [
+            (sttColumn, "STT"),
+            (c.ShiftColumn, "Kíp"),
+            (c.EquipmentCodeColumn, "Mã thiết bị"),
+            (c.EquipmentNameColumn, "Tên thiết bị"),
+            (c.DeviceNameColumn, "Tên thiết bị chi tiết"),
+            (c.ReceivedAtColumn, "Thời điểm nhận thông tin"),
+            (c.RepairStartedAtColumn, "Bắt đầu sửa chữa"),
+            (c.RepairFinishedAtColumn, "Sửa chữa xong"),
+            (c.HandedOverAtColumn, "Bàn giao"),
+            (c.IncidentTypeColumn, "Loại sự cố"),
+            (c.StopLevelColumn, "Dừng đến cấp"),
+            (c.AffectsProductionColumn, "Ảnh hưởng sản xuất"),
+            (c.DescriptionColumn, "Mô tả sự cố"),
+            (c.SolutionColumn, "Phương án xử lý"),
+            (c.CauseColumn, "Nguyên nhân"),
+            (c.RootCauseColumn, "Nguyên nhân gốc"),
+            (c.CorrectiveActionColumn, "Hành động khắc phục"),
+            (c.ResultColumn, "Kết quả"),
+            (c.NoteColumn, "Ghi chú"),
+        ];
+
+        foreach (var (column, title) in headers)
+        {
+            sheet.Cell(headerRow, column).Value = title;
+        }
+
+        var row = c.StartRow;
+        foreach (var x in items)
+        {
+            sheet.Cell(row, sttColumn).Value = row - c.StartRow + 1;
+            SetText(sheet.Cell(row, c.ShiftColumn), x.Shift);
+            SetText(sheet.Cell(row, c.EquipmentCodeColumn), x.EquipmentCode);
+            SetText(sheet.Cell(row, c.EquipmentNameColumn), x.EquipmentName);
+            SetText(sheet.Cell(row, c.DeviceNameColumn), x.DeviceName);
+            SetDateTime(sheet.Cell(row, c.ReceivedAtColumn), x.ReceivedAt);
+            SetDateTime(sheet.Cell(row, c.RepairStartedAtColumn), x.RepairStartedAt);
+            SetDateTime(sheet.Cell(row, c.RepairFinishedAtColumn), x.RepairFinishedAt);
+            SetDateTime(sheet.Cell(row, c.HandedOverAtColumn), x.HandedOverAt);
+            SetText(sheet.Cell(row, c.IncidentTypeColumn), x.IncidentType);
+            SetText(sheet.Cell(row, c.StopLevelColumn), x.StopLevel);
+            sheet.Cell(row, c.AffectsProductionColumn).Value = x.AffectsProduction ? "Có" : "Không";
+            SetText(sheet.Cell(row, c.DescriptionColumn), x.Description);
+            SetText(sheet.Cell(row, c.SolutionColumn), x.Solution);
+            SetText(sheet.Cell(row, c.CauseColumn), x.Cause);
+            SetText(sheet.Cell(row, c.RootCauseColumn), x.RootCause);
+            SetText(sheet.Cell(row, c.CorrectiveActionColumn), x.CorrectiveAction);
+            if (x.Result is { } result)
+            {
+                sheet.Cell(row, c.ResultColumn).Value = result;
+            }
+
+            SetText(sheet.Cell(row, c.NoteColumn), x.Note);
+            row++;
+        }
+
+        var lastColumn = headers.Max(h => h.Column);
+        var header = sheet.Range(headerRow, 1, headerRow, lastColumn);
+        header.Style.Font.Bold = true;
+        header.Style.Fill.BackgroundColor = XLColor.FromHtml("#DDEBF7");
+        header.Style.Alignment.WrapText = true;
+        header.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+
+        var table = sheet.Range(headerRow, 1, Math.Max(row - 1, headerRow), lastColumn);
+        table.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+        table.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+        table.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+
+        sheet.SheetView.FreezeRows(headerRow);
+        sheet.Columns(1, lastColumn).AdjustToContents(headerRow, Math.Max(row - 1, headerRow), 8, 45);
+        foreach (var column in new[] { c.DescriptionColumn, c.SolutionColumn, c.CauseColumn, c.RootCauseColumn,
+                     c.CorrectiveActionColumn, c.NoteColumn })
+        {
+            sheet.Column(column).Width = 45;
+            sheet.Column(column).Style.Alignment.WrapText = true;
+        }
+    }
+
+    private static void SetText(IXLCell cell, string? value)
+    {
+        if (!string.IsNullOrEmpty(value))
+        {
+            cell.Value = value;
+        }
+    }
+
+    private static void SetDateTime(IXLCell cell, DateTime? value)
+    {
+        if (value is { } dateTime)
+        {
+            cell.Value = dateTime;
+            cell.Style.DateFormat.Format = ExportDateTimeFormat;
+        }
+    }
+
     // ===== Import Excel =====
 
     /// <summary>

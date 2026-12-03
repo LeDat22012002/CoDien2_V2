@@ -1,4 +1,4 @@
-import type { PagedRequest } from '@/shared/types/api';
+import type { PagedRequest } from "@/shared/types/api";
 
 // ===== Báo cáo sự cố =====
 
@@ -125,6 +125,12 @@ export interface IncidentScope {
 /** Year bỏ trống = năm hiện tại; workshopId bỏ trống = toàn nhà máy. */
 export interface IncidentDashboardFilter {
   year?: number;
+  workshopId?: number;
+}
+
+/** Xuất Excel: năm theo thời điểm nhận thông tin; bỏ trống xưởng = mọi xưởng. */
+export interface IncidentExportFilter {
+  year: number;
   workshopId?: number;
 }
 

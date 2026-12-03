@@ -132,6 +132,12 @@ public class WorkReportImportMaterialRow : WorkReportImportRowBase
 
     /// <summary>Mã mục đích (BTBD, BTSC…).</summary>
     public string? PurposeCode { get; set; }
+
+    /// <summary>
+    /// KTV phụ trách (chỉ xem, Server điền khi kiểm tra): theo dòng công việc của mã CV (dòng web, hoặc dòng mới trong
+    /// file / nội dung dán), dòng chưa có KTV thì KTV của tổ/kíp. Không đọc từ file.
+    /// </summary>
+    public string? Engineers { get; set; }
 }
 
 // ===== Response =====

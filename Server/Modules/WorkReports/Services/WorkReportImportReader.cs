@@ -75,7 +75,12 @@ public static class WorkReportImportReader
             var items = new List<WorkReportImportItemRow>();
             foreach (var sheet in sheets)
             {
-                if (!workbook.TryGetWorksheet(sheet.SheetName, out var worksheet))
+                // File mẫu cũ (trước 03/12/2026): tên sheet cắt 31 ký tự có thể còn dấu cách cuối mà ô _META đọc lại đã bỏ
+                // → so tên bỏ khoảng trắng 2 đầu + chuẩn hóa Unicode, không phân biệt hoa thường
+                var worksheet = workbook.TryGetWorksheet(sheet.SheetName, out var exact)
+                    ? exact
+                    : workbook.Worksheets.FirstOrDefault(x => SameSheetName(x.Name, sheet.SheetName));
+                if (worksheet is null)
                 {
                     throw new BusinessException(
                         $"Không tìm thấy sheet \"{sheet.SheetName}\" (tổ/kíp {sheet.UnitName}). Không đổi tên / xóa sheet tổ/kíp trong file mẫu.");
@@ -104,6 +109,12 @@ public static class WorkReportImportReader
     }
 
     private const string MaterialSheetName = "VẬT TƯ SỬ DỤNG";
+
+    private static bool SameSheetName(string actual, string expected) =>
+        string.Equals(
+            actual.Normalize(System.Text.NormalizationForm.FormC).Trim(),
+            expected.Normalize(System.Text.NormalizationForm.FormC).Trim(),
+            StringComparison.OrdinalIgnoreCase);
 
     private static List<WorkReportImportSheet> ReadSheets(IXLWorksheet meta)
     {

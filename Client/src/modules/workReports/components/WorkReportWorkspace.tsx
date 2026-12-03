@@ -25,6 +25,8 @@ import { ErrorState } from "@/shared/components/ErrorState";
 import { ExportExcelButton } from "@/modules/workReports/components/ExportExcelButton";
 import { ImportExcelButton } from "@/modules/workReports/components/ImportExcelButton";
 import { ExportGridImageButton } from "@/modules/workReports/components/ExportGridImageButton";
+import { ExportMaterialImageButton } from "@/modules/workReports/components/ExportMaterialImageButton";
+
 import { PageHeader } from "@/shared/components/PageHeader";
 import { formatDateTime } from "@/shared/utils/format";
 import { AttendanceSheet } from "@/modules/workReports/components/attendance/AttendanceSheet";
@@ -41,6 +43,7 @@ import {
   useMyWorkReportScope,
   useWorkGrid,
   useWorkingWeeks,
+  useWorkshopMaterials,
   useWorkWeeks,
 } from "@/modules/workReports/hooks/useWorkReportQueries";
 import type {
@@ -48,6 +51,7 @@ import type {
   WorkReportFilter,
   WorkReportPhase,
 } from "@/modules/workReports/types/workReports";
+import { PasteExcelButton } from "./import/PasteExcelButton";
 
 type TabKey = "grid" | "summary" | "materials" | "attendance" | "units";
 
@@ -225,7 +229,13 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
 
   const filter: WorkReportFilter | undefined =
     workshopId && weekId ? { workshopId, weekId, phase } : undefined;
-  const gridQuery = useWorkGrid(tab === "grid" ? filter : undefined);
+  // Lưới cũng dùng ở tab Vật tư (tổ/kíp cho nút Dán từ Excel, ảnh vật tư): cùng cache với bảng vật tư
+  const gridQuery = useWorkGrid(
+    tab === "grid" || tab === "materials" ? filter : undefined,
+  );
+  const materialsQuery = useWorkshopMaterials(
+    tab === "materials" ? filter : undefined,
+  );
 
   const updateParams = (
     patch: Partial<Record<ParamKey, string | number | undefined>>,
@@ -476,9 +486,10 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
   // Lọc theo ngày thực hiện (7): chỉ chọn được ngày trong tuần đang xem
   const weekStart = selectedWeek ? dayjs(selectedWeek.startDate) : undefined;
   const weekEnd = selectedWeek ? dayjs(selectedWeek.endDate) : undefined;
-  // Dùng chung cho Bảng công việc và Tổng hợp (đổi tab vẫn giữ khoảng đang lọc)
+  // Dùng chung cho Bảng công việc, Tổng hợp và Vật tư (lọc theo Ngày sử dụng); đổi tab vẫn giữ khoảng đang lọc
   const dateFilterPicker =
-    (tab === "grid" || tab === "summary") && selectedWeek ? (
+    (tab === "grid" || tab === "summary" || tab === "materials") &&
+    selectedWeek ? (
       <DatePicker.RangePicker
         aria-label="Lọc theo ngày thực hiện"
         placeholder={["Từ ngày", "Đến ngày"]}
@@ -568,18 +579,44 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     );
   };
 
-  // Xuất ảnh PNG bảng công việc: theo đúng lọc tổ/kíp và ngày đang chọn, không có cột Thao tác
+  const dateRangeText: [string, string] | undefined = dateRange
+    ? [dateRange[0].format("YYYY-MM-DD"), dateRange[1].format("YYYY-MM-DD")]
+    : undefined;
+
+  // Xuất ảnh PNG bảng công việc / vật tư: theo đúng lọc tổ/kíp và ngày đang chọn, không có cột Thao tác
   const exportImageButton =
     tab === "grid" && gridQuery.data ? (
       <ExportGridImageButton
         grid={gridQuery.data}
         unitIds={unitFilter}
-        dateRange={
-          dateRange
-            ? [
-                dateRange[0].format("YYYY-MM-DD"),
-                dateRange[1].format("YYYY-MM-DD"),
-              ]
+        dateRange={dateRangeText}
+      />
+    ) : tab === "materials" && gridQuery.data ? (
+      <ExportMaterialImageButton
+        grid={gridQuery.data}
+        materials={materialsQuery.data}
+        unitIds={unitFilter}
+        dateRange={dateRangeText}
+      />
+    ) : undefined;
+
+  // Dán từ Excel (1 tổ/kíp): công việc ở Bảng công việc, vật tư ở tab Vật tư; trang công khai chỉ xem nên không có.
+  // Nút tự ẩn khi không có tổ/kíp nào đang thêm / sửa được
+  const pasteButton =
+    mode !== "factory" &&
+    (tab === "grid" || tab === "materials") &&
+    filter &&
+    gridQuery.data ? (
+      <PasteExcelButton
+        workshopId={filter.workshopId}
+        weekId={filter.weekId}
+        phase={filter.phase}
+        kind={tab === "materials" ? "MATERIALS" : "ITEMS"}
+        forms={gridQuery.data.forms}
+        defaultFormId={
+          unitFilter.length === 1
+            ? gridQuery.data.forms.find((form) => form.unitId === unitFilter[0])
+                ?.formId
             : undefined
         }
       />
@@ -589,11 +626,13 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     dateFilterPicker ||
     unitFilterSelect ||
     layoutToggle ||
+    pasteButton ||
     exportImageButton ? (
       <div className="flex items-center gap-2">
         {dateFilterPicker}
         {unitFilterSelect}
         {layoutToggle}
+        {pasteButton}
         {exportImageButton}
       </div>
     ) : undefined;
@@ -639,6 +678,7 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
                   <WorkshopMaterialTable
                     filter={filter}
                     unitFilter={unitFilter}
+                    dateRange={dateRangeText}
                   />
                 ) : (
                   <Skeleton active />

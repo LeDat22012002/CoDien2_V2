@@ -21,6 +21,7 @@ import { CollapseToggle } from "@/modules/workReports/components/collapsible/Col
 import { FormStatusTag } from "@/modules/workReports/components/FormStatusTag";
 import { lastEditText } from "@/modules/workReports/components/grid/sheetGridShared";
 import { MaterialFormModal } from "@/modules/workReports/components/MaterialFormModal";
+import { materialInRange } from "@/modules/workReports/utils/materialImage";
 import {
   SHEET_TABLE_CLASS,
   SHEET_TABLE_THEME,
@@ -51,6 +52,8 @@ interface WorkshopMaterialTableProps {
   filter: WorkReportFilter;
   /** Tổ/kíp đang lọc (ô lọc cạnh thanh tab); trống = tất cả. */
   unitFilter: number[];
+  /** Lọc theo Ngày sử dụng "YYYY-MM-DD" (ô Từ ngày – Đến ngày); vật tư chưa ghi ngày bị ẩn khi lọc. */
+  dateRange?: [string, string];
 }
 
 /** Dòng của bảng: tiêu đề tổ/kíp (I, II…) hoặc 1 vật tư; collapsed = thuộc tổ/kíp đang thu gọn. */
@@ -105,6 +108,7 @@ const materialActions = (form: WeeklyForm) => ({
 export const WorkshopMaterialTable = ({
   filter,
   unitFilter,
+  dateRange,
 }: WorkshopMaterialTableProps) => {
   const { modal } = App.useApp();
   // Tổ/kíp (canEditNow, dòng công việc cho ô chọn mã CV) lấy từ lưới: cùng cache với tab Bảng công việc
@@ -132,11 +136,13 @@ export const WorkshopMaterialTable = ({
 
   const rows = useMemo<MaterialRow[]>(() => {
     const byForm = new Map<number, WorkMaterial[]>();
-    (materialsQuery.data ?? []).forEach((material) => {
-      const list = byForm.get(material.weeklyFormId) ?? [];
-      list.push(material);
-      byForm.set(material.weeklyFormId, list);
-    });
+    (materialsQuery.data ?? [])
+      .filter((material) => materialInRange(material, dateRange))
+      .forEach((material) => {
+        const list = byForm.get(material.weeklyFormId) ?? [];
+        list.push(material);
+        byForm.set(material.weeklyFormId, list);
+      });
 
     const result: MaterialRow[] = [];
     forms.forEach((form) => {
@@ -161,7 +167,7 @@ export const WorkshopMaterialTable = ({
       );
     });
     return result;
-  }, [forms, materialsQuery.data, collapsed]);
+  }, [forms, materialsQuery.data, collapsed, dateRange]);
 
   if (
     (gridQuery.isError && !grid) ||

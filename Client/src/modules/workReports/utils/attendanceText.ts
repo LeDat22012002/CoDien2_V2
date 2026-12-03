@@ -37,7 +37,7 @@ export const describeAttendanceDay = (
 };
 
 /**
- * Chú thích ô Nhân lực quy đổi / cảnh báo: 1 ngày → so ngày đó; nhiều ngày → so bình quân + liệt kê ngày vượt.
+ * Chú thích ô Nhân lực quy đổi / cảnh báo: 1 ngày → so ngày đó; nhiều ngày → so bình quân cả khoảng.
  * Mỗi phần tử 1 dòng.
  */
 export const describeAttendance = (attendance: WorkAttendance): string[] => {
@@ -63,16 +63,6 @@ export const describeAttendance = (attendance: WorkAttendance): string[] => {
     } có mặt bình quân ${people(attendance.averagePresent ?? 0)} người ` +
       `(quân số ${attendance.memberCount} − ${attendance.absenceCount} lượt vắng ÷ ${attendance.workdayCount} ngày).`,
   ];
-  const overDays = attendance.days.filter((day) => day.isOverloaded);
-  if (overDays.length > 0) {
-    lines.push(
-      `Ngày vượt: ${overDays
-        .map(
-          (day) =>
-            `${attendanceDayLabel(day.date)} (${people(day.manpower)} > ${day.present})`,
-        )
-        .join(" · ")}`,
-    );
-  }
+  // 03/12/2026: chỉ so cả khoảng, không liệt kê ngày lẻ vượt (chọn lọc đúng ngày để xem ngày đó)
   return lines;
 };

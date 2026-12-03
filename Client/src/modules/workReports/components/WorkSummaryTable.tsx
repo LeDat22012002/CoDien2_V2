@@ -32,16 +32,10 @@ const formatIsoDate = (value: string) => {
   return `${day}/${month}/${year}`;
 };
 
-/** "2026-12-02" → "02/12". */
-const formatIsoDayMonth = (value: string) => {
-  const [, month, day] = value.slice(0, 10).split("-");
-  return `${day}/${month}`;
-};
-
 /**
  * Chỉ khi vượt: nhân lực quy đổi theo giờ công > nhân lực theo số nhân sự thực tế (quân số − vắng).
- * Ghi đúng lý do: cả khoảng vượt (quy đổi khoảng > có mặt bình quân) và/hoặc từng ngày vượt — xem cả tuần mà việc
- * dồn vào 1 ngày thì khoảng không vượt nhưng ngày đó vượt.
+ * So đúng khoảng đang lọc (03/12/2026): 1 ngày → ngày đó; nhiều ngày / cả tuần → quy đổi khoảng > có mặt bình quân.
+ * Không nêu ngày lẻ vượt bên trong khoảng (muốn xem thì chọn lọc đúng ngày đó).
  */
 const manpowerTooltip = (row: WorkReportSummaryRow) => {
   const attendance = row.attendance;
@@ -53,22 +47,7 @@ const manpowerTooltip = (row: WorkReportSummaryRow) => {
     return `Nhân lực quy đổi theo giờ công (${formatNumber(attendance.manpower, 2)}) lớn hơn nhân lực theo số nhân sự thực tế (${formatNumber(present, 2)}).`;
   }
 
-  const lines: string[] = [];
-  if (Math.round(attendance.manpower * 100) / 100 > attendance.averagePresent) {
-    lines.push(
-      `Cả khoảng: nhân lực quy đổi theo giờ công (${formatNumber(attendance.manpower, 2)}) lớn hơn nhân lực có mặt bình quân (${formatNumber(attendance.averagePresent, 2)}).`,
-    );
-  }
-  const overDays = days.filter((day) => day.isOverloaded);
-  if (overDays.length > 0) {
-    lines.push("Ngày vượt (quy đổi ngày > có mặt ngày):");
-    overDays.forEach((day) =>
-      lines.push(
-        `• ${formatIsoDayMonth(day.date)}: ${formatNumber(day.manpower, 2)} > ${formatNumber(day.present ?? 0, 0)}`,
-      ),
-    );
-  }
-  return <div className="whitespace-pre-line">{lines.join("\n")}</div>;
+  return `Nhân lực quy đổi theo giờ công (${formatNumber(attendance.manpower, 2)}) lớn hơn nhân lực có mặt bình quân (${formatNumber(attendance.averagePresent, 2)}).`;
 };
 
 /** Cao vùng vẽ biểu đồ tròn khi đứng cạnh bảng. */

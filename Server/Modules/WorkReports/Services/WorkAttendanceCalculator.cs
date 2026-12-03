@@ -129,8 +129,9 @@ public static class WorkAttendanceCalculator
             AverageAbsent = averageAbsent,
             AveragePresent = averagePresent,
             Manpower = manpowerTotal,
-            IsOverloaded = averagePresent is { } avg
-                           && (Math.Round(manpowerTotal, 2) > avg || days.Any(x => x.IsOverloaded)),
+            // 03/12/2026: chỉ so cả khoảng đang xem (1 ngày → ngày đó; cả tuần → quy đổi tuần > có mặt bình quân).
+            // Không cảnh báo khoảng chỉ vì 1 ngày bên trong vượt: muốn xem ngày đó thì chọn lọc đúng ngày.
+            IsOverloaded = averagePresent is { } avg && manpowerTotal > 0 && Math.Round(manpowerTotal, 2) > avg,
             Days = days,
         };
     }
@@ -179,8 +180,9 @@ public static class WorkAttendanceCalculator
             AverageAbsent = units.Sum(x => x.AverageAbsent),
             AveragePresent = averagePresent,
             Manpower = manpowerTotal,
+            // Như ForUnit: chỉ so cả khoảng, không vì 1 ngày bên trong vượt
             IsOverloaded = averagePresent is { } avg
-                           && (Math.Round(countedManpowerTotal, 2) > avg || days.Any(x => x.IsOverloaded)),
+                           && countedManpowerTotal > 0 && Math.Round(countedManpowerTotal, 2) > avg,
             Days = days,
         };
     }

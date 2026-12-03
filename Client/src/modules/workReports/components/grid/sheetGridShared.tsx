@@ -355,10 +355,8 @@ const renderWorkers = (
             <span key={`${worker.employeeId ?? worker.displayName}-${index}`}>
               {index > 0 && ", "}
               {absent.length > 0 ? (
-                <Tooltip
-                  title={`Vắng ${shortDates(absent)} (tab Nhân sự tổ): đổi người khác`}
-                >
-                  <span className="cursor-help font-medium text-error">
+                <Tooltip title={`Vắng ngày: ${shortDates(absent)}`}>
+                  <span className="font-medium text-error">
                     {worker.displayName}
                   </span>
                 </Tooltip>

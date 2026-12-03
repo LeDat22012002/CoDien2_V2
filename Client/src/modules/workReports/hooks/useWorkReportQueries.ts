@@ -6,6 +6,9 @@ import {
 } from "@tanstack/react-query";
 import {
   commitWorkReportImport,
+  commitWorkReportPaste,
+  previewWorkReportPaste,
+  validateWorkReportPaste,
   previewWorkReportImport,
   validateWorkReportImport,
   createMaterialPurpose,
@@ -724,6 +727,23 @@ export const useCommitWorkReportImport = () => {
   const invalidate = useInvalidateData();
   return useMutation({
     mutationFn: commitWorkReportImport,
+    onSuccess: invalidate,
+  });
+};
+
+/** Dán từ Excel: nội dung dán (+ cách ghép cột chọn lại) → dữ liệu xem trước. */
+export const usePreviewWorkReportPaste = () =>
+  useMutation({ mutationFn: previewWorkReportPaste });
+
+/** Dán từ Excel: kiểm tra lại dữ liệu đã sửa ở màn xem trước. */
+export const useValidateWorkReportPaste = () =>
+  useMutation({ mutationFn: validateWorkReportPaste });
+
+/** Dán từ Excel: lưu (1 transaction) rồi làm mới lưới, Tổng hợp, Vật tư. */
+export const useCommitWorkReportPaste = () => {
+  const invalidate = useInvalidateData();
+  return useMutation({
+    mutationFn: commitWorkReportPaste,
     onSuccess: invalidate,
   });
 };

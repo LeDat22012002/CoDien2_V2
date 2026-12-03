@@ -716,6 +716,8 @@ export interface WorkReportImportMaterialRow extends WorkReportImportRowBase {
   note?: string | null;
   usageDate?: string | null;
   purposeCode?: string | null;
+  /** KTV phụ trách (chỉ xem, Server điền theo dòng công việc của mã CV). */
+  engineers?: string | null;
 }
 
 export interface WorkReportImportData {
@@ -770,6 +772,55 @@ export interface WorkReportImportResult {
   createdMaterials: number;
   updatedMaterials: number;
   notSaved: number;
+}
+
+// ===== Dán từ Excel (03/12/2026) =====
+
+/** ITEMS = dòng công việc (sheet tổ/kíp), MATERIALS = vật tư. */
+export type WorkReportPasteKind = "ITEMS" | "MATERIALS";
+
+/** Độ tin nhận dạng cột: HIGH chắc, LOW đoán theo thứ tự, EMPTY cột trống, USER người dùng chọn. */
+export type WorkReportPasteConfidence = "HIGH" | "LOW" | "EMPTY" | "USER";
+
+export interface WorkReportPasteRequest {
+  workshopId: number;
+  weekId: number;
+  phase: WorkReportPhase;
+  formId: number;
+  kind: WorkReportPasteKind;
+  /** Text clipboard (Tab giữa các cột). */
+  text: string;
+  /** Ghép cột người dùng chọn lại: phần tử i = số cột mẫu của cột dán i; null = bỏ qua. */
+  mapping?: (number | null)[];
+}
+
+/** Cột mẫu ghép được: (1)…(18); cột ẩn 101 ID, 102 phiên bản dòng. */
+export interface WorkReportPasteField {
+  no: number;
+  key: string;
+  label: string;
+}
+
+export interface WorkReportPasteColumn {
+  /** Thứ tự cột dán (0 = cột đầu). */
+  index: number;
+  fieldNo?: number | null;
+  confidence: WorkReportPasteConfidence;
+  reason?: string | null;
+  sample?: string | null;
+  header?: string | null;
+}
+
+export interface WorkReportPastePreview {
+  kind: WorkReportPasteKind;
+  formId: number;
+  /** Dữ liệu xem trước như nhập file (kiểm tra lại / lưu qua paste/validate, paste/commit). */
+  preview: WorkReportImportPreview;
+  columns: WorkReportPasteColumn[];
+  fields: WorkReportPasteField[];
+  /** Có cột đoán chưa chắc → hiện dải "Cột dán → Cột mẫu". */
+  needsColumnReview: boolean;
+  warnings: string[];
 }
 
 // ===== Nhân sự tổ (vắng, có mặt so với nhân lực quy đổi) =====

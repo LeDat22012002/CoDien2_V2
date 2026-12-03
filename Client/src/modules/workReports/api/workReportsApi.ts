@@ -38,6 +38,8 @@ import type {
   WorkReportImportData,
   WorkReportImportPreview,
   WorkReportImportResult,
+  WorkReportPastePreview,
+  WorkReportPasteRequest,
   WorkReportPhase,
   WorkReportSetting,
   WorkReportSummary,
@@ -390,3 +392,17 @@ export const validateWorkReportImport = (data: WorkReportImportData) =>
 /** Lưu các dòng mới / sửa hợp lệ (1 transaction). */
 export const commitWorkReportImport = (data: WorkReportImportData) =>
   httpPost<WorkReportImportResult>("/work-reports/import/commit", data);
+
+// ===== Dán từ Excel (1 tổ/kíp; quyền thêm / sửa trên lưới, không cần quyền nhập Excel) =====
+
+/** Nội dung dán → dữ liệu xem trước + cách ghép cột (Server không ghi DB). */
+export const previewWorkReportPaste = (request: WorkReportPasteRequest) =>
+  httpPost<WorkReportPastePreview>("/work-reports/paste/preview", request);
+
+/** Kiểm tra lại dữ liệu dán đã sửa ở màn xem trước. */
+export const validateWorkReportPaste = (data: WorkReportImportData) =>
+  httpPost<WorkReportImportPreview>("/work-reports/paste/validate", data);
+
+/** Lưu dữ liệu dán (1 transaction). */
+export const commitWorkReportPaste = (data: WorkReportImportData) =>
+  httpPost<WorkReportImportResult>("/work-reports/paste/commit", data);

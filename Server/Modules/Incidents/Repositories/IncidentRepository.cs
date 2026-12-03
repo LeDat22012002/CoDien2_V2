@@ -102,6 +102,28 @@ public class IncidentRepository(AppDbContext dbContext) : IIncidentRepository
         return (items, totalCount);
     }
 
+    public async Task<IReadOnlyList<IncidentDto>> GetForExportAsync(
+        int year, int? workshopId, CancellationToken cancellationToken)
+    {
+        var from = new DateTime(year, 1, 1);
+        var to = from.AddYears(1);
+
+        // Dữ liệu import không có ReportedAt nên lấy ReceivedAt làm mốc chính
+        var query = Incidents.AsNoTracking()
+            .Where(x => (x.ReceivedAt ?? x.ReportedAt) >= from && (x.ReceivedAt ?? x.ReportedAt) < to);
+
+        if (workshopId is { } id)
+        {
+            query = query.Where(x => x.WorkshopId == id);
+        }
+
+        query = query
+            .OrderBy(x => x.ReceivedAt ?? x.ReportedAt)
+            .ThenBy(x => x.Id);
+
+        return await ToDto(query).ToListAsync(cancellationToken);
+    }
+
     public Task<IncidentDto?> GetDetailAsync(int id, CancellationToken cancellationToken) =>
         ToDto(Incidents.AsNoTracking().Where(x => x.Id == id)).FirstOrDefaultAsync(cancellationToken);
 

@@ -7,6 +7,7 @@ import { showLoginRequiredAlert } from "@/shared/utils/alert";
 import { buildLoginPath } from "@/shared/utils/redirect";
 import { PERMISSION_CODES } from "@/shared/constants/permissionCodes";
 import { useAuthStore, useHasPermission } from "@/stores/authStore";
+// import { IncidentExportButton } from "@/modules/incidents/components/IncidentExportButton";
 import { IncidentFilterBar } from "@/modules/incidents/components/IncidentFilterBar";
 import { IncidentFormModal } from "@/modules/incidents/components/IncidentFormModal";
 import { IncidentTable } from "@/modules/incidents/components/IncidentTable";
@@ -112,6 +113,12 @@ const IncidentListPage = () => {
         onRefresh={() => incidentsQuery.refetch()}
         onCreate={isCreateVisible ? handleCreate : undefined}
         onOpenDashboard={openDashboard}
+        // exportButton={
+        //   <IncidentExportButton
+        //     workshops={workshopsQuery.data ?? []}
+        //     workshopId={filterValues.workshopId}
+        //   />
+        // }
       />
       <div className="mt-3"></div>
       {incidentsQuery.isError && !incidentsQuery.data ? (
