@@ -1180,7 +1180,7 @@ public class WorkReportImportService(
         {
             errors["workItemCode"] = [allNewCodes.Contains((row.FormId, code))
                 ? $"Dòng công việc {code} trong file có lỗi hoặc bị bỏ qua nên chưa gắn vật tư được."
-                : $"Không có mã công việc {code} trong tổ/kíp này (kể cả mã tạm của dòng mới)."];
+                : $"Không có mã công việc {code} trong tổ/kíp này."];
         }
 
         request.WorkItemId = workItemId ?? 1;
