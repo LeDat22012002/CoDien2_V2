@@ -22,4 +22,7 @@ public interface IUserService
 
     /// <summary>Xóa mềm tài khoản, thu hồi mọi phiên đăng nhập.</summary>
     Task DeleteAsync(int id, CancellationToken cancellationToken);
+    
+    /// <summary>Xuất Excel danh sách tài khoản theo bộ lọc (không có mật khẩu / hash).</summary>
+    Task<ExportFileDto> ExportAsync(UserFilterRequest filter, CancellationToken cancellationToken);
 }

@@ -18,7 +18,21 @@ import type {
  * Lọc ngay khi tick; nhiều cột cùng lọc = thỏa mọi cột. Chỉ lọc dòng hiển thị trên bảng (không đổi dữ liệu),
  * đầu mục / tổ/kíp không còn dòng nào thì ẩn; dòng đang sửa luôn giữ.
  */
-export type GridFilterKey = "category" | "equipment" | "engineers";
+export type GridFilterKey =
+  | "category"
+  | "equipment"
+  | "engineers"
+  // 04/12/2026: (14) Kết quả (báo cáo), (15) GPLV, (16) 5S (kế hoạch + báo cáo)
+  | "resultPercent"
+  | "workPermit"
+  | "fiveS";
+
+/** Trường riêng của dòng kế hoạch / báo cáo dùng để lọc (WorkItemBase không có). */
+type ResultFields = {
+  resultPercent?: number | null;
+  workPermit?: string | null;
+  fiveS?: string | null;
+};
 
 type GridFilters = Partial<Record<GridFilterKey, string[]>>;
 
@@ -54,10 +68,25 @@ const valuesOf = <TItem extends WorkItemBase>(
               .filter(Boolean);
       return names.length > 0 ? names : [EMPTY_VALUE];
     }
+    case "resultPercent": {
+      const percent = (item as ResultFields).resultPercent;
+      return [percent == null ? EMPTY_VALUE : `${percent}%`];
+    }
+    case "workPermit":
+      return [(item as ResultFields).workPermit?.trim() || EMPTY_VALUE];
+    case "fiveS":
+      return [(item as ResultFields).fiveS?.trim() || EMPTY_VALUE];
   }
 };
 
-const FILTER_KEYS: GridFilterKey[] = ["category", "equipment", "engineers"];
+const FILTER_KEYS: GridFilterKey[] = [
+  "category",
+  "equipment",
+  "engineers",
+  "resultPercent",
+  "workPermit",
+  "fiveS",
+];
 
 /** Nội dung ô lọc: tìm + tick chọn, lọc ngay khi tick. */
 const FilterPanel = ({
@@ -163,6 +192,9 @@ const PLACEHOLDER: Record<GridFilterKey, string> = {
   category: "Tìm công việc",
   equipment: "Gõ mã thiết bị",
   engineers: "Gõ tên kỹ sư",
+  resultPercent: "Tìm kết quả (%)",
+  workPermit: "Tìm GPLV",
+  fiveS: "Tìm 5S",
 };
 
 /**
@@ -224,7 +256,8 @@ export const useGridColumnFilters = <
                 ? 1
                 : b.value === EMPTY_VALUE
                   ? -1
-                  : a.label.localeCompare(b.label, "vi"),
+                  : // numeric: "50%" trước "100%"
+                    a.label.localeCompare(b.label, "vi", { numeric: true }),
             );
     });
     return result;

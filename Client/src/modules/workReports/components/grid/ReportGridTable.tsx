@@ -718,6 +718,7 @@ export const ReportGridTable = ({
     leaf({
       title: headerTitle("Kết quả thực hiện", 14),
       key: "resultPercent",
+      ...filter.columnFilter<Row>("resultPercent"),
       width: 100,
       align: "center",
       render: (_, row) =>
@@ -743,6 +744,7 @@ export const ReportGridTable = ({
     leaf({
       title: headerTitle("GPLV", 15),
       key: "workPermit",
+      ...filter.columnFilter<Row>("workPermit"),
       width: 150,
       align: "center",
       render: (_, row) =>
@@ -773,6 +775,7 @@ export const ReportGridTable = ({
     leaf({
       title: headerTitle("5S", 16),
       key: "fiveS",
+      ...filter.columnFilter<Row>("fiveS"),
       width: 150,
       align: "center",
       render: (_, row) =>

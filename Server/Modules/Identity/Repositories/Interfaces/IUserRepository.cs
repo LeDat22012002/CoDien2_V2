@@ -32,4 +32,7 @@ public interface IUserRepository
 
     /// <summary>Xóa mềm (AppDbContext tự đổi Remove thành IsDeleted).</summary>
     void Remove(User user);
+
+    /// <summary>Toàn bộ tài khoản theo bộ lọc (bỏ qua phân trang), dùng khi xuất Excel.</summary>
+    Task<IReadOnlyList<UserDto>> GetAllAsync(UserFilterRequest filter, CancellationToken cancellationToken);
 }

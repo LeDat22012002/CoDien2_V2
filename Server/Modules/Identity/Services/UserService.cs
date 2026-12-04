@@ -213,6 +213,17 @@ public class UserService(
 
         permissionService.InvalidateUser(user.Id);
     }
+    public async Task<ExportFileDto> ExportAsync(UserFilterRequest filter, CancellationToken cancellationToken)
+    {
+        var items = await userRepository.GetAllAsync(filter, cancellationToken);
+        await AttachPrimaryAssignmentsAsync(items, x => x.EmployeeId, cancellationToken);
+
+        return new ExportFileDto
+        {
+            Content = UserExcelExporter.Build(items),
+            FileName = $"DanhSachTaiKhoan_{DateTime.Now:yyyyMMdd_HHmm}.xlsx",
+        };
+    }
 
     /// <summary>Gắn chức danh, đơn vị của vị trí chính đang giữ (danh sách đã xếp vị trí chính trước, mới nhất trước).</summary>
     private async Task AttachPrimaryAssignmentsAsync<T>(
