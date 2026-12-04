@@ -568,9 +568,9 @@ export interface WorkReportSummaryRow {
   minutesByCategory: Record<string, number>;
   totalMinutes: number;
   capacityMinutes: number;
-  /** Công ngày (phút): HC 450, KIP ≈ 352,49; chỉ có khi lọc ngày. */
+  /** Công ngày (phút/người): HC 450, KIP 600 (1 ca); chỉ có khi lọc ngày. */
   dailyCapacityMinutes?: number | null;
-  /** Số ngày làm trong khoảng lọc (HC bỏ Chủ nhật); null = cả tuần. */
+  /** Số ngày tính giờ công trong khoảng lọc: HC = ngày làm (bỏ Chủ nhật), KIP = ngày có việc (có thể 0); null = cả tuần. */
   capacityDays?: number | null;
   manpower: number;
   itemCount: number;

@@ -7,12 +7,17 @@ namespace Server.Modules.WorkReports.Services;
 public readonly record struct AttendanceWork(DateOnly Start, DateOnly End, decimal Minutes);
 
 /// <summary>
-/// So nhân lực quy đổi với số người có mặt (01/12/2026).
-/// - Công ngày: HC = giờ công tuần ÷ 6 (450 = 7,5 × 60), KIP = ÷ 7 (≈ 352,49). Ngày làm: HC thứ 2 → thứ 7, KIP mọi ngày.
+/// So nhân lực quy đổi với số người có mặt (01/12/2026; kíp đổi 04/12/2026 theo Server/Docs/HUONG_DAN_GIO_CONG_KIP.md).
+/// - Công ngày: HC = giờ công tuần ÷ 6 (450 = 7,5 × 60), ngày làm thứ 2 → thứ 7. KIP = công 1 ca 600 phút
+///   (<see cref="WorkReportDefaults.ShiftMinutesPerShift"/>), mọi ngày; chỉ tính <b>ngày có việc</b> (có dòng phút &gt; 0
+///   phủ ngày đó) vì kíp làm 12 giờ nghỉ 24 giờ, ngày nghỉ ca không khai giờ.
 /// - Phút của ngày: dòng nhiều ngày chia đều cho các ngày làm trong khoảng của dòng (dòng chỉ có Chủ nhật của tổ HC: tính
 ///   vào Chủ nhật).
-/// - Có mặt ngày = quân số − vắng; khoảng nhiều ngày: quân số − lượt vắng ÷ số ngày làm.
-/// - Vượt: quy đổi (làm tròn 2 số) &gt; có mặt. Chưa có quân số thì không cảnh báo.
+/// - Cả tuần (không lọc ngày): quy đổi = tổng phút ÷ giờ công tuần của form (HC 2.700, KIP 2.467,44), so có mặt bình quân
+///   các ngày làm. Lọc ngày: HC ÷ (450 × số ngày làm); KIP ÷ (600 × số ngày có việc), so có mặt bình quân các ngày có việc.
+/// - Có mặt ngày = quân số − vắng; khoảng nhiều ngày: quân số − lượt vắng ÷ số ngày tính bình quân.
+/// - Vượt: quy đổi (làm tròn 2 số) &gt; có mặt, xét riêng từng ngày và riêng cả khoảng (ngày lẻ vượt không làm đỏ cả
+///   khoảng). Chưa có quân số thì không cảnh báo.
 /// </summary>
 public static class WorkAttendanceCalculator
 {
@@ -20,9 +25,20 @@ public static class WorkAttendanceCalculator
 
     public static bool IsWorkday(DateOnly day, bool isShift) => isShift || day.DayOfWeek != DayOfWeek.Sunday;
 
-    /// <summary>Công ngày (phút) theo loại giờ công.</summary>
+    /// <summary>Công ngày (phút/người) theo loại giờ công: HC = tuần ÷ 6, KIP = 1 ca 600 phút.</summary>
     public static decimal DailyCapacity(decimal weeklyCapacity, string laborType) =>
-        weeklyCapacity / (IsShift(laborType) ? 7 : 6);
+        IsShift(laborType) ? WorkReportDefaults.ShiftMinutesPerShift : weeklyCapacity / 6;
+
+    /// <summary>
+    /// Số ngày có việc của kíp trong [from, to]: ngày được ít nhất 1 dòng có phút &gt; 0 phủ (từ ngày bắt đầu → kết thúc).
+    /// </summary>
+    public static int CountWorkedDays(IEnumerable<AttendanceWork> works, DateOnly from, DateOnly to) =>
+        works
+            .Where(x => x.Minutes > 0)
+            .SelectMany(x => DaysOf(x.Start, x.End < x.Start ? x.Start : x.End))
+            .Where(x => x >= from && x <= to)
+            .Distinct()
+            .Count();
 
     /// <summary>Các ngày của khoảng [start, end].</summary>
     public static IEnumerable<DateOnly> DaysOf(DateOnly start, DateOnly end)
@@ -76,6 +92,7 @@ public static class WorkAttendanceCalculator
 
     /// <summary>
     /// Có mặt / quy đổi của 1 tổ/kíp trong [from, to] (đã cắt theo tuần).
+    /// isWholeWeek: xem cả tuần, không lọc ngày (quy đổi theo giờ công tuần; chọn đủ 7 ngày ở bộ lọc vẫn là lọc ngày).
     /// rangeManpower: nhân lực quy đổi của khoảng như cột Tổng hợp (null = tính từ phút trong khoảng).
     /// </summary>
     public static WorkAttendanceDto ForUnit(
@@ -84,6 +101,7 @@ public static class WorkAttendanceCalculator
         DateOnly to,
         IReadOnlyCollection<WorkReportAbsence> absences,
         IEnumerable<AttendanceWork> works,
+        bool isWholeWeek,
         decimal? rangeManpower = null)
     {
         var isShift = IsShift(form.LaborType);
@@ -113,13 +131,27 @@ public static class WorkAttendanceCalculator
             };
         }).ToList();
 
+        // Ngày tính bình quân có mặt: HC và KIP cả tuần = ngày làm; KIP lọc ngày = ngày có việc (ngày nghỉ ca bỏ qua)
         var workdays = days.Where(x => x.IsWorkday).ToList();
-        var workdayCount = Math.Max(workdays.Count, 1);
-        var absenceCount = workdays.Sum(x => x.Absent);
+        var averageDays = isShift && !isWholeWeek ? days.Where(x => x.Minutes > 0).ToList() : workdays;
+        // KIP lọc vào khoảng không có việc (nghỉ ca / chưa nhập): quy đổi 0, có mặt bình quân theo mọi ngày của khoảng
+        var hasNoWorkedDay = averageDays.Count == 0;
+        if (hasNoWorkedDay)
+        {
+            averageDays = workdays;
+        }
+
+        var workdayCount = Math.Max(averageDays.Count, 1);
+        var absenceCount = averageDays.Sum(x => x.Absent);
         var averageAbsent = Math.Round((decimal)absenceCount / workdayCount, 2);
         var averagePresent = memberCount is { } members ? Math.Round(members - averageAbsent, 2) : (decimal?)null;
+        var totalMinutes = days.Sum(x => x.Minutes);
         var manpowerTotal = rangeManpower
-                            ?? (daily > 0 ? Math.Round(days.Sum(x => x.Minutes) / (daily * workdayCount), 2) : 0);
+                            ?? (isWholeWeek
+                                ? (form.CapacityMinutes > 0 ? Math.Round(totalMinutes / form.CapacityMinutes, 2) : 0)
+                                : (daily > 0 && !(isShift && hasNoWorkedDay)
+                                    ? Math.Round(totalMinutes / (daily * workdayCount), 2)
+                                    : 0));
 
         return new WorkAttendanceDto
         {
@@ -129,8 +161,8 @@ public static class WorkAttendanceCalculator
             AverageAbsent = averageAbsent,
             AveragePresent = averagePresent,
             Manpower = manpowerTotal,
-            // 03/12/2026: chỉ so cả khoảng đang xem (1 ngày → ngày đó; cả tuần → quy đổi tuần > có mặt bình quân).
-            // Không cảnh báo khoảng chỉ vì 1 ngày bên trong vượt: muốn xem ngày đó thì chọn lọc đúng ngày.
+            // 03/12/2026 (giữ cho cả KIP, 04/12/2026): chỉ so cả khoảng đang xem (1 ngày → ngày đó; nhiều ngày / cả tuần →
+            // quy đổi > có mặt bình quân). Ngày lẻ vượt chỉ đỏ ở ô ngày đó (Days[].IsOverloaded), không làm đỏ cả khoảng.
             IsOverloaded = averagePresent is { } avg && manpowerTotal > 0 && Math.Round(manpowerTotal, 2) > avg,
             Days = days,
         };

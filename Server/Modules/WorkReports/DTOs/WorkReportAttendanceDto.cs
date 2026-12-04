@@ -15,7 +15,10 @@ public class WorkAttendanceDto
     /// <summary>Lượt vắng trong các ngày làm của khoảng.</summary>
     public int AbsenceCount { get; set; }
 
-    /// <summary>Số ngày làm của khoảng (HC bỏ Chủ nhật; tối thiểu 1).</summary>
+    /// <summary>
+    /// Số ngày tính bình quân có mặt (tối thiểu 1): HC = ngày làm (bỏ Chủ nhật); KIP cả tuần = 7 ngày, KIP lọc ngày = số
+    /// ngày có việc.
+    /// </summary>
     public int WorkdayCount { get; set; }
 
     /// <summary>Vắng bình quân = lượt vắng ÷ số ngày làm.</summary>

@@ -81,7 +81,8 @@ public class WorkReportService(
                         context.Form, context.Week.StartDate, context.Week.EndDate,
                         absencesByUnit[context.Form.WorkReportUnitId].ToList(),
                         itemsByForm[context.Form.Id]
-                            .Select(x => new AttendanceWork(x.StartDate, x.EndDate, WorkItemMapper.EffectiveActualMinutes(x))));
+                            .Select(x => new AttendanceWork(x.StartDate, x.EndDate, WorkItemMapper.EffectiveActualMinutes(x))),
+                        isWholeWeek: true);
                 }
 
                 return dto;

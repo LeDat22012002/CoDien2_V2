@@ -38,6 +38,12 @@ public static class WorkReportDefaults
 {
     public const decimal HcMinutesPerWeek = 2700m;
     public const decimal ShiftMinutesPerWeek = 2467.44m;
+
+    /// <summary>
+    /// Công 1 ca của kíp (phút/người): ca 12 giờ tính 10 giờ hiệu dụng. Dùng khi xem theo ngày / khoảng ngày
+    /// (Server/Docs/HUONG_DAN_GIO_CONG_KIP.md); cả tuần vẫn dùng <see cref="ShiftMinutesPerWeek"/>.
+    /// </summary>
+    public const decimal ShiftMinutesPerShift = 600m;
     public const int DeadlineDayOffset = 7;
     public const int WarnDaysBefore = 2;
     public static readonly TimeOnly DeadlineTime = new(11, 0);

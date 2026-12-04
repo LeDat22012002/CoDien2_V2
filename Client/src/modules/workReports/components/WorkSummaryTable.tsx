@@ -33,21 +33,49 @@ const formatIsoDate = (value: string) => {
 };
 
 /**
+ * Giờ công của kíp khi lọc ngày (04/12/2026, Server/Docs/HUONG_DAN_GIO_CONG_KIP.md): 600 phút/ca × số ngày có việc.
+ * Không lọc ngày (cả tuần) và tổ HC: không ghi.
+ */
+const shiftCapacityText = (row: WorkReportSummaryRow) => {
+  if (
+    row.laborType !== "KIP" ||
+    row.dailyCapacityMinutes == null ||
+    row.capacityDays == null
+  )
+    return undefined;
+  return row.capacityDays === 0
+    ? "Không có ngày có việc trong khoảng lọc (kíp nghỉ ca / chưa nhập): quy đổi 0."
+    : `Giờ công: ${formatNumber(row.dailyCapacityMinutes)} phút/ca × ${row.capacityDays} ngày có việc = ${formatNumber(row.capacityMinutes)} phút.`;
+};
+
+/**
  * Chỉ khi vượt: nhân lực quy đổi theo giờ công > nhân lực theo số nhân sự thực tế (quân số − vắng).
  * So đúng khoảng đang lọc (03/12/2026): 1 ngày → ngày đó; nhiều ngày / cả tuần → quy đổi khoảng > có mặt bình quân.
  * Không nêu ngày lẻ vượt bên trong khoảng (muốn xem thì chọn lọc đúng ngày đó).
  */
-const manpowerTooltip = (row: WorkReportSummaryRow) => {
+const overloadText = (row: WorkReportSummaryRow): string[] => {
   const attendance = row.attendance;
   if (!attendance?.isOverloaded || attendance.averagePresent == null)
-    return undefined;
+    return [];
   const days = attendance.days;
   if (days.length === 1) {
     const present = days[0].present ?? attendance.averagePresent;
-    return `Nhân lực quy đổi theo giờ công (${formatNumber(attendance.manpower, 2)}) lớn hơn nhân lực theo số nhân sự thực tế (${formatNumber(present, 2)}).`;
+    return [
+      `Nhân lực quy đổi theo giờ công (${formatNumber(attendance.manpower, 2)}) lớn hơn nhân lực theo số nhân sự thực tế (${formatNumber(present, 2)}).`,
+    ];
   }
+  return [
+    `Nhân lực quy đổi theo giờ công (${formatNumber(attendance.manpower, 2)}) lớn hơn nhân lực có mặt bình quân (${formatNumber(attendance.averagePresent, 2)}).`,
+  ];
+};
 
-  return `Nhân lực quy đổi theo giờ công (${formatNumber(attendance.manpower, 2)}) lớn hơn nhân lực có mặt bình quân (${formatNumber(attendance.averagePresent, 2)}).`;
+const manpowerTooltip = (row: WorkReportSummaryRow) => {
+  const lines = [shiftCapacityText(row), ...overloadText(row)].filter(
+    (line): line is string => Boolean(line),
+  );
+  return lines.length ? (
+    <div className="whitespace-pre-line">{lines.join("\n")}</div>
+  ) : undefined;
 };
 
 /** Cao vùng vẽ biểu đồ tròn khi đứng cạnh bảng. */

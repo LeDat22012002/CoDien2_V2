@@ -68,7 +68,7 @@ public class WorkReportAttendanceService(
                 Status = context.ReportState.Status,
                 Members = await GetMembersAsync(form.WorkReportUnitId, unitAbsences, cancellationToken),
                 Attendance = WorkAttendanceCalculator.ForUnit(
-                    form, week.StartDate, week.EndDate, unitAbsences, works[form.Id]),
+                    form, week.StartDate, week.EndDate, unitAbsences, works[form.Id], isWholeWeek: true),
             });
         }
 

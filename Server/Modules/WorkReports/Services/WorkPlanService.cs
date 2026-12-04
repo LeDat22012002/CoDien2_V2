@@ -69,7 +69,9 @@ public class WorkPlanService(
                     .ToList();
                 itemIds.UnionWith(items.Select(x => x.Id));
                 return items
-                    .Select(x => new SummaryEntry(x.WeeklyFormId, x.WorkCategoryId, x.PlannedMinutes ?? 0))
+                    // Start / End: đếm ngày có việc của kíp khi lọc ngày (SummaryCapacity)
+                    .Select(x => new SummaryEntry(
+                        x.WeeklyFormId, x.WorkCategoryId, x.PlannedMinutes ?? 0, x.StartDate, x.EndDate))
                     .ToList();
             },
             async formIds => (await materialRepository.GetByFormIdsAsync(formIds, cancellationToken))

@@ -63,6 +63,6 @@ export const describeAttendance = (attendance: WorkAttendance): string[] => {
     } có mặt bình quân ${people(attendance.averagePresent ?? 0)} người ` +
       `(quân số ${attendance.memberCount} − ${attendance.absenceCount} lượt vắng ÷ ${attendance.workdayCount} ngày).`,
   ];
-  // 03/12/2026: chỉ so cả khoảng, không liệt kê ngày lẻ vượt (chọn lọc đúng ngày để xem ngày đó)
+  // 03/12/2026 (giữ cho cả kíp, 04/12/2026): chỉ so cả khoảng; ngày lẻ vượt đỏ ở ô ngày đó, không liệt kê ở đây
   return lines;
 };

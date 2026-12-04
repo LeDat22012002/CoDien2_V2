@@ -147,6 +147,7 @@ DI không vòng: `WeeklyFormService` **không** phụ thuộc `WorkReportUnitSer
 ## 7. VIỆC TIẾP THEO
 
 ### 7.1 Ngay bây giờ
+0. (04/12/2026) Người dùng kiểm tra **giờ công kíp theo ngày** (`HUONG_DAN_GIO_CONG_KIP.md`, đã code, chờ xác nhận) theo 6 ví dụ ở mục 4 của file đó.
 1. Người dùng test GĐ 1 (`TEST_GD1`) + GĐ 2 (`TEST_GD2`), báo lỗi → sửa → xác nhận → đánh ✅ trong HUONG_DAN mục 0 và file này.
 2. Commit `Docs/` (kể cả `TEST_GD1` từ máy khác).
 

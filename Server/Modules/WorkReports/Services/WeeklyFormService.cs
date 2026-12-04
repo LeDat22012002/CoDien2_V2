@@ -327,7 +327,7 @@ public class WeeklyFormService(
         {
             var formEntries = entriesByForm[context.Form.Id].ToList();
             var total = formEntries.Sum(x => x.Minutes);
-            var capacity = SummaryCapacity.Of(context.Form, week, request);
+            var capacity = SummaryCapacity.Of(context.Form, week, request, formEntries);
             return new WorkReportSummaryRowDto
             {
                 FormId = context.Form.Id,
@@ -352,6 +352,7 @@ public class WeeklyFormService(
                     : WorkAttendanceCalculator.ForUnit(
                         context.Form, rangeFrom, rangeTo, absencesByUnit[context.Form.WorkReportUnitId].ToList(),
                         formEntries.Select(x => new AttendanceWork(x.Start, x.End, x.Minutes)),
+                        !request.HasDateFilter,
                         capacity.Minutes > 0 ? Math.Round(total / capacity.Minutes, 2) : 0),
             };
         }).ToList();
@@ -642,16 +643,20 @@ public class WeeklyFormService(
 }
 
 /// <summary>
-/// Giờ công hiệu dụng của 1 tổ/kíp ở Tổng hợp (30/11/2026). Không lọc ngày: cả tuần (chụp trong form).
-/// Lọc ngày: công ngày × số ngày làm trong khoảng lọc (cắt theo tuần):
-/// - HC làm thứ 2 → thứ 7: công ngày = tuần ÷ 6 (2.700 ÷ 6 = 450 = 7,5 × 60); ngày làm = ngày trong khoảng, bỏ Chủ nhật
-///   (chỉ chọn Chủ nhật = 1 ngày để vẫn quy đổi được việc làm Chủ nhật).
-/// - KIP trực 7 ngày: công ngày = tuần ÷ 7 (2.467,44 ÷ 7 ≈ 352,49); ngày làm = mọi ngày trong khoảng.
-/// Lọc trọn tuần ra lại đúng giờ công tuần.
+/// Giờ công hiệu dụng của 1 tổ/kíp ở Tổng hợp (30/11/2026; kíp đổi 04/12/2026 theo Server/Docs/HUONG_DAN_GIO_CONG_KIP.md).
+/// Không lọc ngày: cả tuần (chụp trong form: HC 2.700, KIP 2.467,44).
+/// Lọc ngày (cắt theo tuần):
+/// - HC làm thứ 2 → thứ 7: công ngày = tuần ÷ 6 (2.700 ÷ 6 = 450 = 7,5 × 60) × số ngày trong khoảng, bỏ Chủ nhật
+///   (chỉ chọn Chủ nhật = 1 ngày để vẫn quy đổi được việc làm Chủ nhật). Lọc trọn tuần ra lại đúng 2.700.
+/// - KIP làm 12 giờ nghỉ 24 giờ: công 1 ca 600 phút × số <b>ngày có việc</b> trong khoảng (ngày có dòng phút &gt; 0 phủ;
+///   ngày nghỉ ca không tính). 0 ngày có việc → 0 (quy đổi 0). Lọc đủ 7 ngày không ra lại 2.467,44: khi đó quy đổi là số
+///   người bình quân mỗi ca.
+/// entries: các dòng đã lọc theo khoảng ngày của form (cần Start / End để đếm ngày có việc của kíp).
 /// </summary>
 public readonly record struct SummaryCapacity(decimal Minutes, decimal? DailyMinutes, int? Days)
 {
-    public static SummaryCapacity Of(WeeklyForm form, WorkWeekDto week, WorkReportGridRequest request)
+    public static SummaryCapacity Of(
+        WeeklyForm form, WorkWeekDto week, WorkReportGridRequest request, IEnumerable<SummaryEntry> entries)
     {
         if (!request.HasDateFilter)
         {
@@ -661,6 +666,14 @@ public readonly record struct SummaryCapacity(decimal Minutes, decimal? DailyMin
         var from = request.FromDate is { } f && f > week.StartDate ? f : week.StartDate;
         var to = request.ToDate is { } t && t < week.EndDate ? t : week.EndDate;
         var isShift = form.LaborType == LaborTypes.Shift;
+        if (isShift)
+        {
+            var workedDays = WorkAttendanceCalculator.CountWorkedDays(
+                entries.Select(x => new AttendanceWork(x.Start, x.End, x.Minutes)), from, to);
+            var perShift = WorkReportDefaults.ShiftMinutesPerShift;
+            return new SummaryCapacity(perShift * workedDays, perShift, workedDays);
+        }
+
         var days = 0;
         for (var day = from; day <= to; day = day.AddDays(1))
         {
@@ -671,7 +684,7 @@ public readonly record struct SummaryCapacity(decimal Minutes, decimal? DailyMin
         }
 
         days = Math.Max(days, 1);
-        var daily = form.CapacityMinutes / (isShift ? 7 : 6);
+        var daily = WorkAttendanceCalculator.DailyCapacity(form.CapacityMinutes, form.LaborType);
         return new SummaryCapacity(Math.Round(daily * days, 2), Math.Round(daily, 2), days);
     }
 }

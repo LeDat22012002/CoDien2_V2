@@ -135,15 +135,16 @@ public class WorkReportSummaryRowDto
 
     /// <summary>
     /// Giờ công hiệu dụng (phút) dùng quy đổi: không lọc ngày = cả tuần (HC 2.700, KIP 2.467,44); lọc ngày = công ngày ×
-    /// số ngày làm trong khoảng lọc (<see cref="DailyCapacityMinutes"/> × <see cref="CapacityDays"/>).
+    /// số ngày trong khoảng lọc (<see cref="DailyCapacityMinutes"/> × <see cref="CapacityDays"/>).
     /// </summary>
     public decimal CapacityMinutes { get; init; }
 
-    /// <summary>Công ngày (phút): HC = tuần ÷ 6 (450), KIP = tuần ÷ 7 (≈ 352,49). Dòng tổng để trống.</summary>
+    /// <summary>Công ngày (phút/người): HC = tuần ÷ 6 (450), KIP = 1 ca 600. Chỉ có khi lọc ngày; dòng tổng để trống.</summary>
     public decimal? DailyCapacityMinutes { get; init; }
 
     /// <summary>
-    /// Số ngày làm trong khoảng lọc: HC bỏ Chủ nhật (chỉ chọn Chủ nhật = 1 ngày), KIP mọi ngày. Null = không lọc ngày.
+    /// Số ngày tính giờ công trong khoảng lọc: HC = ngày làm, bỏ Chủ nhật (chỉ chọn Chủ nhật = 1 ngày); KIP = số
+    /// <b>ngày có việc</b> (có dòng phút &gt; 0 phủ, có thể 0). Null = không lọc ngày.
     /// </summary>
     public int? CapacityDays { get; init; }
 
