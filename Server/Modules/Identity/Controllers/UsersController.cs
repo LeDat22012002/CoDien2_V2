@@ -80,4 +80,13 @@ public class UsersController(IUserService userService) : ControllerBase
         await userService.DeleteAsync(id, cancellationToken);
         return Ok(ApiResponse.Ok("Xóa tài khoản thành công."));
     }
+    
+    /// <summary>Xuất Excel danh sách tài khoản theo bộ lọc hiện tại (bỏ qua phân trang, không xuất mật khẩu).</summary>
+    [HasPermission(PermissionCodes.Users.View)]
+    [HttpGet("export")]
+    public async Task<IActionResult> Export([FromQuery] UserFilterRequest filter, CancellationToken cancellationToken)
+    {
+        var file = await userService.ExportAsync(filter, cancellationToken);
+        return File(file.Content, file.ContentType, file.FileName);
+    }
 }

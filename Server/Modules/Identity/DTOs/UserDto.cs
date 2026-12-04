@@ -71,3 +71,11 @@ public class UserFilterRequest : PagedRequest
     /// <summary>true: chỉ tài khoản đang bị khóa tạm do đăng nhập sai nhiều lần.</summary>
     public bool? IsLocked { get; set; }
 }
+
+/// <summary>File xuất ra cho client tải về.</summary>
+public class ExportFileDto
+{
+    public byte[] Content { get; init; } = [];
+    public string FileName { get; init; } = string.Empty;
+    public string ContentType { get; init; } = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+}

@@ -146,7 +146,7 @@ export const PasteExcelButton = ({
               rows={10}
               value={text}
               onChange={(event) => setText(event.target.value)}
-              placeholder="Bôi đen các dòng trong file Excel → Ctrl+C → bấm vào đây → Ctrl+V"
+              // placeholder="Bôi đen các dòng trong file Excel → Ctrl+C → bấm vào đây → Ctrl+V"
               className="font-mono text-xs!"
               // Không xuống dòng tự động: giữ cột Tab dễ nhìn
               wrap="off"
@@ -170,18 +170,8 @@ export const PasteExcelButton = ({
             title={
               <ul className="m-0 list-disc ps-4 text-sm">
                 <li>
-                  Copy từ <b>file mẫu</b> (Nhập Excel → Tải file mẫu) của đúng
-                  tuần; copy kèm dòng tổ/kíp, dòng đầu mục, hàng tiêu đề cũng
-                  được (tự bỏ qua).
-                </li>
-                <li>
-                  Không cần copy đủ cột: hệ thống tự nhận cột theo tiêu đề / nội
-                  dung; cột chưa chắc sẽ hỏi lại ở màn xem trước.
-                </li>
-                <li>
-                  {kind === "MATERIALS"
-                    ? "Trùng Mã công việc + Mã VT với vật tư đang có → sửa vật tư đó; còn lại thêm mới."
-                    : "Trùng Mã công việc với dòng đang có → sửa dòng đó; còn lại thêm mới (ô Công việc thực hiện trống thì lấy theo dòng đầu mục phía trên)."}
+                  Copy từ <b>file mẫu</b> của đúng tuần + xưởng + tab (Bảng công
+                  việc / Vật tư) → Ctrl+C → Ctrl+V vào ô trên.
                 </li>
               </ul>
             }

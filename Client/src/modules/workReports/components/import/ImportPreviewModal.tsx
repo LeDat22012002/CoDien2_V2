@@ -1063,7 +1063,9 @@ export const ImportPreviewModal = ({
         variant="borderless"
         aria-label={def.sub ?? def.group}
         className="w-full"
-        placeholder={"workItemCode" in row ? "Theo dòng công việc" : "Người nhập"}
+        placeholder={
+          "workItemCode" in row ? "Theo dòng công việc" : "Người nhập"
+        }
         value={splitNames(state.value)}
         options={engineerOptionsOf(row.formId, splitNames(state.value))}
         onChange={(names: string[]) => onChange(names.join(", "))}
@@ -1156,7 +1158,10 @@ export const ImportPreviewModal = ({
       title: `(${def.no})`,
       width: excelPx(def.excelWidth),
       align: def.left ? "left" : "center",
-      onHeaderCell: () => ({ className: "!py-0.5 !text-[11px] italic" }),
+      // Hàng số cột (n) luôn căn giữa (kể cả cột chữ căn trái như Tên VT, Ghi chú, Hạng mục)
+      onHeaderCell: () => ({
+        className: "!py-0.5 !text-[11px] !text-center italic",
+      }),
       onCell: (record) =>
         record.kind !== "data"
           ? {
@@ -1469,8 +1474,7 @@ export const ImportPreviewModal = ({
     : allTabs;
   // Dán (03/12/2026): luôn hiện cách nhận cột (công việc và vật tư) để người dùng thấy cột nào hệ thống đoán
   const showColumnStrip =
-    !!paste &&
-    paste.columns.some((column) => column.confidence !== "EMPTY");
+    !!paste && paste.columns.some((column) => column.confidence !== "EMPTY");
 
   return (
     <Modal

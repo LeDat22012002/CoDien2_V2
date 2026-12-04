@@ -15,33 +15,8 @@ public class UserRepository(AppDbContext dbContext) : IUserRepository
     public async Task<(IReadOnlyList<UserDto> Items, int TotalCount)> GetPagedAsync(
         UserFilterRequest filter, CancellationToken cancellationToken)
     {
-        var query = Users.AsNoTracking();
-
-        if (!string.IsNullOrWhiteSpace(filter.Keyword))
-        {
-            var keyword = filter.Keyword.Trim();
-            query = query.Where(x => x.Employee.EmpCode.Contains(keyword)
-                                     || x.Employee.FullName.Contains(keyword)
-                                     || (x.Employee.Email != null && x.Employee.Email.Contains(keyword)));
-        }
-
-        if (filter.RoleId is { } roleId)
-        {
-            query = query.Where(x => x.UserRoles.Any(ur => ur.RoleId == roleId));
-        }
-
-        if (filter.IsActive is { } isActive)
-        {
-            query = query.Where(x => x.IsActive == isActive);
-        }
-
         var now = DateTime.UtcNow;
-        if (filter.IsLocked is { } isLocked)
-        {
-            query = isLocked
-                ? query.Where(x => x.LockoutEnd != null && x.LockoutEnd > now)
-                : query.Where(x => x.LockoutEnd == null || x.LockoutEnd <= now);
-        }
+        var query = ApplyFilter(Users.AsNoTracking(), filter, now);
 
         var totalCount = await query.CountAsync(cancellationToken);
         var items = await query
@@ -52,6 +27,15 @@ public class UserRepository(AppDbContext dbContext) : IUserRepository
             .ToListAsync(cancellationToken);
 
         return (items, totalCount);
+    }
+
+    public async Task<IReadOnlyList<UserDto>> GetAllAsync(UserFilterRequest filter, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        return await ApplyFilter(Users.AsNoTracking(), filter, now)
+            .OrderBy(x => x.Employee.EmpCode)
+            .Select(ToDto(now))
+            .ToListAsync(cancellationToken);
     }
 
     public Task<UserDto?> GetByIdAsync(int id, CancellationToken cancellationToken) =>
@@ -137,4 +121,35 @@ public class UserRepository(AppDbContext dbContext) : IUserRepository
             .Select(ur => new RoleSummaryDto { Id = ur.Role.Id, Code = ur.Role.Code, Name = ur.Role.Name })
             .ToList(),
     };
+
+    /// <summary>Lọc chung cho danh sách phân trang và xuất Excel.</summary>
+    private static IQueryable<User> ApplyFilter(IQueryable<User> query, UserFilterRequest filter, DateTime now)
+    {
+        if (!string.IsNullOrWhiteSpace(filter.Keyword))
+        {
+            var keyword = filter.Keyword.Trim();
+            query = query.Where(x => x.Employee.EmpCode.Contains(keyword)
+                                     || x.Employee.FullName.Contains(keyword)
+                                     || (x.Employee.Email != null && x.Employee.Email.Contains(keyword)));
+        }
+
+        if (filter.RoleId is { } roleId)
+        {
+            query = query.Where(x => x.UserRoles.Any(ur => ur.RoleId == roleId));
+        }
+
+        if (filter.IsActive is { } isActive)
+        {
+            query = query.Where(x => x.IsActive == isActive);
+        }
+
+        if (filter.IsLocked is { } isLocked)
+        {
+            query = isLocked
+                ? query.Where(x => x.LockoutEnd != null && x.LockoutEnd > now)
+                : query.Where(x => x.LockoutEnd == null || x.LockoutEnd <= now);
+        }
+
+        return query;
+    }
 }
