@@ -104,11 +104,14 @@ public static class GatewayExtensions
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
 
         var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+        // FE và BE khác cổng nên mọi request có Authorization đều phải preflight (OPTIONS). Không đặt Max-Age thì
+        // Chrome chỉ nhớ 5 giây → gần như request nào cũng kèm 1 preflight. Chrome giới hạn tối đa 2 giờ.
         services.AddCors(options => options.AddPolicy(CorsPolicyName, policy => policy
             .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
-            .AllowCredentials()));
+            .AllowCredentials()
+            .SetPreflightMaxAge(TimeSpan.FromHours(2))));
 
         var permitLimit = configuration.GetValue("RateLimit:PermitLimit", 100);
         var windowSeconds = configuration.GetValue("RateLimit:WindowSeconds", 60);

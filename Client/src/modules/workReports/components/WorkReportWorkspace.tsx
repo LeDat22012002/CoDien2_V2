@@ -229,10 +229,9 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
 
   const filter: WorkReportFilter | undefined =
     workshopId && weekId ? { workshopId, weekId, phase } : undefined;
-  // Lưới cũng dùng ở tab Vật tư (tổ/kíp cho nút Dán từ Excel, ảnh vật tư): cùng cache với bảng vật tư
-  const gridQuery = useWorkGrid(
-    tab === "grid" || tab === "materials" ? filter : undefined,
-  );
+  // Lưới cũng dùng ở tab Vật tư (tổ/kíp cho nút Dán từ Excel, ảnh vật tư). Luôn bật (không tắt theo tab) để
+  // quay lại Bảng công việc không phải chờ tải; tab đã mở được giữ nguyên (không destroyOnHidden) nên không vẽ lại.
+  const gridQuery = useWorkGrid(filter);
   const materialsQuery = useWorkshopMaterials(
     tab === "materials" ? filter : undefined,
   );
@@ -650,7 +649,6 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
             onChange={(key) =>
               updateParams({ tab: key === "grid" ? undefined : key })
             }
-            destroyOnHidden
             tabBarExtraContent={tabBarExtra}
             className={TABS_FILL_CLASS}
             items={[

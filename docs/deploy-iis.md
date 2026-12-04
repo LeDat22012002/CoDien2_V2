@@ -24,6 +24,7 @@ Máy chủ không có Internet nên cần tải sẵn các bộ cài offline t�
 - Common HTTP Features: **Default Document**, **Static Content**, **HTTP Errors**
 - Security: **Request Filtering**
 - Health and Diagnostics: **HTTP Logging**
+- Application Development: **WebSocket Protocol** (bắt buộc cho cập nhật tức thì của Báo cáo tuần, xem mục 4.6). Trên Windows 10/11: *Turn Windows features on or off* → Internet Information Services → World Wide Web Services → Application Development Features → **WebSocket Protocol**. Hoặc chạy PowerShell quyền Administrator: `Install-WindowsFeature Web-WebSockets` (Windows Server) / `Enable-WindowsOptionalFeature -Online -FeatureName IIS-WebSockets -All` (Windows 10/11), rồi `iisreset`.
 - **Không** chọn **WebDAV Publishing**. Nếu đã cài thì gỡ ra, vì WebDAV chặn lệnh PUT/DELETE của API và gây lỗi 405 khi sửa hoặc xóa dữ liệu.
 
 ### 1.2. Cài 2 bộ cài bắt buộc
@@ -192,6 +193,8 @@ http://192.168.1.10:8081/api/pages/public-menu
 
 Nếu thấy JSON dạng `{"success":true,...}` là BE đã chạy và kết nối được DB.
 
+Sau khi dựng xong FE (mục 5), kiểm tra thêm cập nhật tức thì: mở trang Báo cáo tuần → DevTools (F12) → **Network**, lọc `hubs`, tải lại trang. Phải có request `work-reports?id=...` loại **websocket**, trạng thái **101**. Nếu thay vào đó là `eventsource` thì IIS chưa bật **WebSocket Protocol** (mục 1.1).
+
 ---
 
 ## 5. Tạo site FE (Client)
@@ -258,6 +261,7 @@ Chép toàn bộ **nội dung** của `Client\dist\` vào `D:\Sites\NMCD2\web\`,
 | Console trình duyệt báo lỗi **CORS** | `Cors:AllowedOrigins` không khớp **chính xác** địa chỉ đang mở FE (http/https, IP hay tên máy, cổng, thừa dấu `/`). Sửa xong thì Recycle pool BE. |
 | Đăng nhập được nhưng **F5 bị đăng xuất** | Người dùng mở FE bằng host khác với host trong `VITE_API_BASE_URL` (tên máy so với IP). Dùng thống nhất một địa chỉ. |
 | Sửa hoặc xóa dữ liệu báo **405 Method Not Allowed** | WebDAV đang bật, gỡ **WebDAV Publishing** (mục 1.1). |
+| Trang Báo cáo tuần tải rất chậm (request đứng ở **Queueing** ~10 giây, Server trả trong vài chục ms); Console báo **Handshake was canceled** | IIS chưa bật **WebSocket Protocol** nên cập nhật tức thì lùi xuống SSE. Mỗi tab giữ 1 kết nối, Chrome chỉ cho 6 kết nối tới cổng BE (tính chung mọi tab), nên API phải xếp hàng. Bật WebSocket Protocol (mục 1.1) rồi `iisreset`. |
 | Ảnh đại diện không lưu được | App pool BE chưa có quyền ghi `D:\Uploads` (mục 4.5). |
 | Import Excel lớn báo **413** | File vượt giới hạn 20MB của ứng dụng. Chia nhỏ file. |
 | Giờ hiển thị lệch 7 tiếng | Máy chủ chưa đặt múi giờ UTC+07:00 (mục 1.3). |
