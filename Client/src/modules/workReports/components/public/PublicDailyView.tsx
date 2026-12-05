@@ -1,6 +1,5 @@
 import { ReloadOutlined } from "@ant-design/icons";
 import {
-  Badge,
   Button,
   DatePicker,
   Empty,
@@ -10,25 +9,23 @@ import {
   Tooltip,
 } from "antd";
 import type { Dayjs } from "dayjs";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ErrorState } from "@/shared/components/ErrorState";
 import dayjs from "@/shared/utils/dayjs";
 import { PlanGridTable } from "@/modules/workReports/components/grid/PlanGridTable";
 import { ReportGridTable } from "@/modules/workReports/components/grid/ReportGridTable";
 import type { SheetSection } from "@/modules/workReports/components/grid/sheetGridShared";
+import { useWorkReportAutoRefresh } from "@/modules/workReports/hooks/useWorkReportLiveUpdates";
 import {
-  readOnlyPresence,
-  useWorkReportLiveGroups,
-  WorkReportPresenceContext,
-} from "@/modules/workReports/hooks/useWorkReportLiveUpdates";
-import { usePublicDailyWork } from "@/modules/workReports/hooks/useWorkReportQueries";
+  usePublicDailyWork,
+  WORK_REPORT_QUERY_KEYS,
+} from "@/modules/workReports/hooks/useWorkReportQueries";
 import type {
   DailyWorkshop,
   WeeklyPlanForm,
   WeeklyReportForm,
   WorkCategory,
   WorkGrid,
-  WorkReportEditor,
   WorkReportPhase,
 } from "@/modules/workReports/types/workReports";
 
@@ -69,42 +66,13 @@ const mergeGrids = (
     : { ...base, phase, forms: forms as WeeklyPlanForm[] };
 };
 
-/** "Tổ I: Nguyễn A, Trần B · Kíp II: Lê C" — tổ/kíp đang có người nhập (theo thứ tự bắt đầu nhập). */
-const editingUnitsText = (editors: WorkReportEditor[]) => {
-  const byForm = new Map<number, { unitName: string; names: Set<string> }>();
-  editors.forEach((editor) => {
-    const entry = byForm.get(editor.formId) ?? {
-      unitName: editor.unitName,
-      names: new Set<string>(),
-    };
-    entry.names.add(editor.fullName);
-    byForm.set(editor.formId, entry);
-  });
-  return [...byForm.values()]
-    .map((entry) => `${entry.unitName}: ${[...entry.names].join(", ")}`)
-    .join(" · ");
-};
-
-/** Dấu chấm nhấp nháy + tổ/kíp đang nhập của xưởng (người nhập lưu xong thì bảng tự tải lại). */
-const EditingBadge = ({ editors }: { editors: WorkReportEditor[] }) =>
-  editors.length === 0 ? null : (
-    <Badge
-      status="processing"
-      text={
-        <span className="text-xs font-normal">
-          Đang nhập – {editingUnitsText(editors)}
-        </span>
-      }
-    />
-  );
-
 /**
  * Trang công khai, tab "Hôm nay": báo cáo của ngày đang chọn (mặc định hôm nay) và kế hoạch ngày kế tiếp
  * (mặc định ngày mai) của các xưởng công khai trong 1 bảng giống Chi tiết tuần (cột (1)–(18)), nhóm 3 cấp đều
  * thu gọn được: xưởng (xanh dương) → tổ/kíp (vàng) → đầu mục (xanh lá). Chỉ dòng có khoảng ngày làm phủ ngày đó;
  * số việc, tổng phút tính theo ngày; xưởng không có việc chỉ còn dòng tiêu đề. Bảng cao vừa màn hình, tự cuộn bên trong.
- * Cập nhật tức thì (SignalR, nhóm xưởng × tuần của ngày báo cáo và ngày kế hoạch): KTV lưu / xóa dòng thì bảng tự tải
- * lại; KTV đang nhập thì dòng xưởng hiện "Đang nhập – tổ/kíp: người", dòng đang được sửa hiện tên người sửa.
+ * Tự tải lại bảng đang xem mỗi 1 phút khi tab trình duyệt đang hiện + khi quay lại tab (thay realtime SignalR đã tắt
+ * 05/12/2026 vì IIS Windows 11 giới hạn 10 request cùng lúc).
  */
 export const PublicDailyView = () => {
   const [date, setDate] = useState<Dayjs>(() => dayjs());
@@ -166,47 +134,19 @@ export const PublicDailyView = () => {
           ];
         });
 
-  // Theo dõi mọi xưởng công khai ở tuần của ngày báo cáo và tuần của ngày kế hoạch (2 tab đều tự cập nhật)
-  const reportWeekId = reportQuery.data?.week?.id;
-  const planWeekId = planQuery.data?.week?.id;
-  const workshopIds = [
-    ...new Set(
-      [
-        ...(reportQuery.data?.workshops ?? []),
-        ...(planQuery.data?.workshops ?? []),
-      ].map((workshop) => workshop.workshopId),
-    ),
-  ].join(",");
-  const liveTargets = useMemo(
-    () =>
-      workshopIds
-        ? workshopIds
-            .split(",")
-            .flatMap((id) =>
-              [...new Set([reportWeekId, planWeekId])]
-                .filter((weekId): weekId is number => weekId !== undefined)
-                .map((weekId) => ({ workshopId: Number(id), weekId })),
-            )
-        : [],
-    [workshopIds, reportWeekId, planWeekId],
-  );
-  const { editorsOf } = useWorkReportLiveGroups(liveTargets);
-  /** Người đang nhập giai đoạn đang xem của xưởng (tuần chứa ngày đang xem). */
-  const phaseEditorsOf = (id: number) =>
-    editorsOf(id, query.data?.week?.id).filter(
-      (editor) => editor.phase === phase,
-    );
+  // Tự tải lại bảng đang xem (báo cáo hoặc kế hoạch) thay cho realtime
+  useWorkReportAutoRefresh([
+    phase === "REPORT"
+      ? WORK_REPORT_QUERY_KEYS.daily("REPORT", reportDate)
+      : WORK_REPORT_QUERY_KEYS.daily("PLAN", planDate),
+  ]);
 
-  const visibleEditors = visibleWorkshops.flatMap((workshop) =>
-    phaseEditorsOf(workshop.workshopId),
-  );
   // Mỗi xưởng 1 nhóm cấp trên tổ/kíp (xưởng không có việc vẫn hiện dòng tiêu đề)
   const sections: SheetSection[] = visibleWorkshops.map((workshop) => ({
     key: String(workshop.workshopId),
     title: workshop.workshopName,
     itemCount: workshop.itemCount,
     formIds: workshop.grid.forms.map((form) => form.formId),
-    extra: <EditingBadge editors={phaseEditorsOf(workshop.workshopId)} />,
   }));
   const shownDate = phase === "REPORT" ? date : date.add(1, "day");
   const grid = mergeGrids(
@@ -230,25 +170,20 @@ export const PublicDailyView = () => {
           className="py-10"
         />
       );
-    return (
-      // Bảng hiện tên người đang sửa ngay trên dòng / dòng tiêu đề tổ/kíp
-      <WorkReportPresenceContext value={readOnlyPresence(visibleEditors)}>
-        {grid.phase === "PLAN" ? (
-          <PlanGridTable
-            grid={grid}
-            forms={grid.forms}
-            sections={sections}
-            hideEmptyGroups
-          />
-        ) : (
-          <ReportGridTable
-            grid={grid}
-            forms={grid.forms}
-            sections={sections}
-            hideEmptyGroups
-          />
-        )}
-      </WorkReportPresenceContext>
+    return grid.phase === "PLAN" ? (
+      <PlanGridTable
+        grid={grid}
+        forms={grid.forms}
+        sections={sections}
+        hideEmptyGroups
+      />
+    ) : (
+      <ReportGridTable
+        grid={grid}
+        forms={grid.forms}
+        sections={sections}
+        hideEmptyGroups
+      />
     );
   };
 

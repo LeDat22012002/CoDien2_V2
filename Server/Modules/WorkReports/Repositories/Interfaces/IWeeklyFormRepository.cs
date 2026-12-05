@@ -28,6 +28,12 @@ public interface IWeeklyFormRepository
     /// <param name="phase">PLAN | REPORT.</param>
     Task<int> NextCodeSeqAsync(int formId, string phase, int categoryId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Gọi trong transaction: khóa (sp_getapplock, giữ tới hết transaction) việc gán mã công việc của 1 form + giai đoạn,
+    /// để 2 người cùng lưu dòng dùng chung 1 mã cùng ngày không lọt kiểm tra trùng.
+    /// </summary>
+    Task LockCodesAsync(int formId, string phase, CancellationToken cancellationToken);
+
     /// <summary>Có tracking: ghi thời điểm mở khóa (admin).</summary>
     Task<WeeklyForm?> FindByIdAsync(int id, CancellationToken cancellationToken);
 

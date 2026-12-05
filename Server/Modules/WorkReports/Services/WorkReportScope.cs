@@ -48,8 +48,17 @@ public sealed class WorkReportScope
     /// <summary>OrgUnit.Id các Đội (TEAM) người gọi là trưởng/phó (chỉ tính khi có manage, assign-engineers, unlock hoặc quyền thêm/sửa/xóa).</summary>
     public IReadOnlySet<int> HeadTeamIds { get; init; } = new HashSet<int>();
 
-    /// <summary>OrgUnit.Id các xưởng (đơn vị cấp 1) người gọi là trưởng/phó (chỉ tính khi có quyền dùng theo chức vụ).</summary>
+    /// <summary>
+    /// OrgUnit.Id các xưởng (đơn vị cấp 1) người gọi có quyền như quản đốc/phó (chỉ tính khi có quyền dùng theo chức vụ):
+    /// xưởng mình là trưởng/phó trên sơ đồ + xưởng mình thuộc khi có work-reports.workshop-scope (WorkshopScopeIds).
+    /// </summary>
     public IReadOnlySet<int> HeadWorkshopIds { get; init; } = new HashSet<int>();
+
+    /// <summary>
+    /// work-reports.workshop-scope: xưởng chứa vị trí của người gọi trên sơ đồ (mọi chức vụ) và xưởng của tổ/kíp đang phụ trách.
+    /// Đã gộp sẵn vào HeadWorkshopIds; giữ riêng để biết nguồn.
+    /// </summary>
+    public IReadOnlySet<int> WorkshopScopeIds { get; init; } = new HashSet<int>();
 
     /// <summary>
     /// OrgUnit.Id tổ/kíp, đội người gọi thuộc trên sơ đồ (mọi chức vụ, bỏ cấp xưởng / nhà máy) và tổ/kíp đang phụ trách.

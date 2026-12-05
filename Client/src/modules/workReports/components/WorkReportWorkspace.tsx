@@ -35,11 +35,9 @@ import { WorkGridView } from "@/modules/workReports/components/WorkGridView";
 import { WorkshopMaterialTable } from "@/modules/workReports/components/WorkshopMaterialTable";
 import { WorkSummaryTable } from "@/modules/workReports/components/WorkSummaryTable";
 import { PHASE_OPTIONS } from "@/modules/workReports/constants/workReportOptions";
+import { useWorkReportAutoRefresh } from "@/modules/workReports/hooks/useWorkReportLiveUpdates";
 import {
-  useWorkReportLiveUpdates,
-  WorkReportPresenceContext,
-} from "@/modules/workReports/hooks/useWorkReportLiveUpdates";
-import {
+  WORK_REPORT_QUERY_KEYS,
   useMyWorkReportScope,
   useWorkGrid,
   useWorkingWeeks,
@@ -54,6 +52,19 @@ import type {
 import { PasteExcelButton } from "./import/PasteExcelButton";
 
 type TabKey = "grid" | "summary" | "materials" | "attendance" | "units";
+
+/**
+ * Dữ liệu tự tải lại (thay realtime) theo tab đang xem: tab ẩn không tải. Tiền tố key (không kèm filter) để khớp
+ * mọi query đang dùng của tab. Đơn vị & kỹ sư không tự tải (ít đổi, có nút ↻).
+ */
+const dataKey = (name: string) => [...WORK_REPORT_QUERY_KEYS.data, name];
+const AUTO_REFRESH_KEYS: Record<TabKey, (readonly unknown[])[]> = {
+  grid: [dataKey("grid")],
+  summary: [dataKey("summary")],
+  materials: [dataKey("grid"), dataKey("materials"), dataKey("formMaterials")],
+  attendance: [dataKey("attendance")],
+  units: [],
+};
 
 /** Tham số trên URL để F5 / gửi link giữ đúng xưởng, tuần, giai đoạn, tab. */
 const PARAMS = {
@@ -211,9 +222,6 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
   const dateRange =
     dateFilterState.weekId === weekId ? dateFilterState.range : null;
 
-  // Cập nhật tức thì: tổ/kíp khác lưu / xóa / mở khóa → bảng, Tổng hợp, Vật tư tự làm mới; ai đang sửa dòng nào
-  const presence = useWorkReportLiveUpdates(workshopId, weekId);
-
   const canManageUnits =
     mode === "manage" &&
     (Boolean(workshop?.isManager) ||
@@ -226,6 +234,9 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     (tabParam !== "attendance" || phase === "REPORT")
       ? tabParam
       : "grid";
+
+  // Thay realtime: tự tải lại dữ liệu của tab đang xem mỗi 1 phút (khi tab trình duyệt đang hiện) + khi quay lại tab
+  const refreshData = useWorkReportAutoRefresh(AUTO_REFRESH_KEYS[tab]);
 
   const filter: WorkReportFilter | undefined =
     workshopId && weekId ? { workshopId, weekId, phase } : undefined;
@@ -413,6 +424,7 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
           onClick={() => {
             scopeQuery.refetch();
             gridQuery.refetch();
+            refreshData();
           }}
         />
       </Tooltip>
@@ -637,90 +649,85 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     ) : undefined;
 
   return (
-    // Bảng dùng để hiện "ai đang sửa" và báo dòng mình đang sửa
-    <WorkReportPresenceContext value={presence}>
-      <div
-        className={`flex flex-col gap-2 md:gap-3 ${MODE_HEIGHT_CLASS[mode]}`}
-      >
-        {toolbar}
-        <div className="flex min-h-0 flex-1 flex-col rounded-md bg-bg-container px-3 pb-2 md:px-4 md:pb-3">
-          <Tabs
-            activeKey={tab}
-            onChange={(key) =>
-              updateParams({ tab: key === "grid" ? undefined : key })
-            }
-            tabBarExtraContent={tabBarExtra}
-            className={TABS_FILL_CLASS}
-            items={[
-              { key: "grid", label: "Bảng công việc", children: renderGrid() },
-              {
-                key: "summary",
-                label: "Tổng hợp",
-                children: filter ? (
-                  <WorkSummaryTable
-                    filter={{
-                      ...filter,
-                      unitIds: unitFilter.length ? unitFilter : undefined,
-                      fromDate: dateRange?.[0].format("YYYY-MM-DD"),
-                      toDate: dateRange?.[1].format("YYYY-MM-DD"),
-                    }}
-                  />
-                ) : (
-                  <Skeleton active />
-                ),
-              },
-              {
-                key: "materials",
-                label: "Vật tư ",
-                children: filter ? (
-                  <WorkshopMaterialTable
-                    filter={filter}
-                    unitFilter={unitFilter}
-                    dateRange={dateRangeText}
-                  />
-                ) : (
-                  <Skeleton active />
-                ),
-              },
-              // Nhân sự tổ: tick vắng, có mặt so với nhân lực quy đổi (chỉ Báo cáo tuần; trang công khai chỉ xem)
-              ...(phase === "REPORT"
-                ? [
-                    {
-                      key: "attendance",
-                      label: "Nhân sự",
-                      children: filter ? (
-                        <AttendanceSheet
-                          filter={{
-                            workshopId: filter.workshopId,
-                            weekId: filter.weekId,
-                            unitIds: unitFilter.length ? unitFilter : undefined,
-                          }}
-                        />
-                      ) : (
-                        <Skeleton active />
-                      ),
-                    },
-                  ]
-                : []),
-              ...(canManageUnits
-                ? [
-                    {
-                      key: "units",
-                      label: "Đơn vị & kỹ sư",
-                      children: (
-                        <UnitManagementPanel
-                          workshopId={workshop.workshopId}
-                          isManager={workshop.isManager}
-                          weekId={filter?.weekId}
-                        />
-                      ),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        </div>
+    <div className={`flex flex-col gap-2 md:gap-3 ${MODE_HEIGHT_CLASS[mode]}`}>
+      {toolbar}
+      <div className="flex min-h-0 flex-1 flex-col rounded-md bg-bg-container px-3 pb-2 md:px-4 md:pb-3">
+        <Tabs
+          activeKey={tab}
+          onChange={(key) =>
+            updateParams({ tab: key === "grid" ? undefined : key })
+          }
+          tabBarExtraContent={tabBarExtra}
+          className={TABS_FILL_CLASS}
+          items={[
+            { key: "grid", label: "Bảng công việc", children: renderGrid() },
+            {
+              key: "summary",
+              label: "Tổng hợp",
+              children: filter ? (
+                <WorkSummaryTable
+                  filter={{
+                    ...filter,
+                    unitIds: unitFilter.length ? unitFilter : undefined,
+                    fromDate: dateRange?.[0].format("YYYY-MM-DD"),
+                    toDate: dateRange?.[1].format("YYYY-MM-DD"),
+                  }}
+                />
+              ) : (
+                <Skeleton active />
+              ),
+            },
+            {
+              key: "materials",
+              label: "Vật tư ",
+              children: filter ? (
+                <WorkshopMaterialTable
+                  filter={filter}
+                  unitFilter={unitFilter}
+                  dateRange={dateRangeText}
+                />
+              ) : (
+                <Skeleton active />
+              ),
+            },
+            // Nhân sự tổ: tick vắng, có mặt so với nhân lực quy đổi (chỉ Báo cáo tuần; trang công khai chỉ xem)
+            ...(phase === "REPORT"
+              ? [
+                  {
+                    key: "attendance",
+                    label: "Nhân sự",
+                    children: filter ? (
+                      <AttendanceSheet
+                        filter={{
+                          workshopId: filter.workshopId,
+                          weekId: filter.weekId,
+                          unitIds: unitFilter.length ? unitFilter : undefined,
+                        }}
+                      />
+                    ) : (
+                      <Skeleton active />
+                    ),
+                  },
+                ]
+              : []),
+            ...(canManageUnits
+              ? [
+                  {
+                    key: "units",
+                    label: "Đơn vị & kỹ sư",
+                    children: (
+                      <UnitManagementPanel
+                        workshopId={workshop.workshopId}
+                        isManager={workshop.isManager}
+                        weekId={filter?.weekId}
+                      />
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
       </div>
-    </WorkReportPresenceContext>
+    </div>
   );
 };

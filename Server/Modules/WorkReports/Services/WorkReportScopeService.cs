@@ -41,6 +41,7 @@ public class WorkReportScopeService(
         var canUnlock = await Has(PermissionCodes.WorkReports.Unlock);
         var canExport = await Has(PermissionCodes.WorkReports.Export);
         var canImport = await Has(PermissionCodes.WorkReports.Import);
+        var hasWorkshopScope = await Has(PermissionCodes.WorkReports.WorkshopScope);
         var planRights = new PhaseRights(
             await Has(PermissionCodes.WorkReports.PlanCreate),
             await Has(PermissionCodes.WorkReports.PlanUpdate),
@@ -56,6 +57,7 @@ public class WorkReportScopeService(
         var headTeamIds = new HashSet<int>();
         var headWorkshopIds = new HashSet<int>();
         var memberOrgUnitIds = new HashSet<int>();
+        var workshopScopeIds = new HashSet<int>();
 
         // Mã quyền quyết định vai trò; phân công / sơ đồ tổ chức quyết định tổ, đội, xưởng nào
         if (employeeId is { } id && canSubmit)
@@ -70,6 +72,33 @@ public class WorkReportScopeService(
         {
             var tree = await orgTreeProvider.GetAsync(cancellationToken);
             var positions = await assignmentService.GetCurrentAssignmentsAsync([managerId], cancellationToken);
+            if (hasWorkshopScope)
+            {
+                // workshop-scope (05/12/2026): như quản đốc/phó của xưởng mình thuộc, không cần chức vụ trưởng/phó
+                // = xưởng chứa mọi vị trí của mình trên sơ đồ (kể cả vị trí ở cấp xưởng; bỏ cấp nhà máy) + xưởng của
+                // tổ/kíp đang phụ trách
+                foreach (var position in positions)
+                {
+                    var unit = tree.Get(position.OrgUnitId);
+                    if (unit?.ParentId is not null && tree.GetWorkshop(unit.Id) is { } workshop)
+                    {
+                        workshopScopeIds.Add(workshop.Id);
+                    }
+                }
+
+                // Chỉ dùng để biết xưởng (không cho quyền kỹ sư nếu không có work-reports.submit)
+                var assignedPeriods = canSubmit
+                    ? engineerHistory
+                    : await unitRepository.GetEngineerHistoryAsync(managerId, cancellationToken);
+                foreach (var period in assignedPeriods.Where(x => x.IsActiveOn(Today)))
+                {
+                    if (tree.GetWorkshop(period.OrgUnitId) is { } workshop)
+                    {
+                        workshopScopeIds.Add(workshop.Id);
+                    }
+                }
+            }
+
             if (canAssignEngineers)
             {
                 // assign-engineers không cần chức vụ trưởng/phó: chỉ phân công tổ/kíp, đội của chính mình
@@ -110,6 +139,10 @@ public class WorkReportScopeService(
                     headTeamIds.Add(unit.Id);
                 }
             }
+
+            // Xưởng theo workshop-scope dùng y như xưởng mình là quản đốc/phó (xem, cấu hình, phân công, thêm/sửa/xóa, mở khóa
+            // — đúng các quyền role đang có)
+            headWorkshopIds.UnionWith(workshopScopeIds);
         }
 
         return _scope = new WorkReportScope
@@ -125,6 +158,7 @@ public class WorkReportScopeService(
             EngineerHistory = engineerHistory,
             HeadTeamIds = headTeamIds,
             HeadWorkshopIds = headWorkshopIds,
+            WorkshopScopeIds = workshopScopeIds,
             MemberOrgUnitIds = memberOrgUnitIds,
             PlanRights = planRights,
             ReportRights = reportRights,
@@ -220,6 +254,7 @@ public class WorkReportScopeService(
                              && (workshopId is not { } publicWsId || !publicIds.Contains(publicWsId));
 
         var isAdmin = scope.CanConfigure;
+        // Quản đốc/phó của xưởng, hoặc có workshop-scope và thuộc xưởng này (đã gộp vào HeadWorkshopIds)
         var isWorkshopHead = workshopId is { } wsId && scope.HeadWorkshopIds.Contains(wsId);
         // Đơn vị tự đặt gắn trực tiếp với đội: OrgUnitId chính là đội
         var isTeamHead = scope.HeadTeamIds.Contains(unit.OrgUnitId)

@@ -1,5 +1,6 @@
 using System.Text;
 using ClosedXML.Excel;
+using DocumentFormat.OpenXml.Packaging;
 using Server.Modules.WorkReports.DTOs;
 using Server.Modules.WorkReports.Entities;
 
@@ -38,7 +39,13 @@ public static partial class WorkReportExcelBuilder
 
     private const string SummarySheetName = "TỔNG HỢP DỮ LIỆU";
     private const string MaterialSheetName = "VẬT TƯ SỬ DỤNG";
-    private const string NumberFormat = "#,##0.##";
+    /// <summary>
+    /// Số nguyên: "#,##0" (60, 1.200). Không dùng "#,##0.##" cho mọi số: Excel giữ dấu thập phân khi không có chữ số lẻ →
+    /// máy kiểu Việt Nam hiện "60," (05/12/2026). Số có phần lẻ dùng <see cref="DecimalFormat"/>: ô ghi sẵn giá trị chọn theo
+    /// giá trị (<see cref="SetNumber"/>); ô công thức / ô người dùng gõ dùng định dạng có điều kiện (<see cref="ApplySmartNumberFormat"/>).
+    /// </summary>
+    private const string NumberFormat = "#,##0";
+    private const string DecimalFormat = "#,##0.##";
     private const string DateFormat = "dd/MM/yyyy";
     private const string WholeUnitLabel = "Cả tổ";
 
@@ -97,6 +104,7 @@ public static partial class WorkReportExcelBuilder
 
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
+        FixConditionalNumberFormatIds(stream);
         // ClosedXML không vẽ biểu đồ: chèn biểu đồ tròn giờ công theo đầu mục vào sheet Tổng hợp sau khi lưu
         if (pieChart is not null)
         {
@@ -327,6 +335,9 @@ public static partial class WorkReportExcelBuilder
                 cell.FormulaA1 = $"SUM({letter}{firstDataRow}:{letter}{lastDataRow})";
                 cell.Style.NumberFormat.Format = column == manpowerColumn ? "#,##0.00" : NumberFormat;
             }
+
+            // Tổng phút có phần lẻ (vd 30,5) vẫn hiện số lẻ; số nguyên không có dấu phẩy thừa
+            ApplySmartNumberFormat(sheet.Range(row, 5, row, totalColumn));
         }
 
         var totalRange = sheet.Range(row, 1, row, noteColumn);
@@ -613,13 +624,53 @@ public static partial class WorkReportExcelBuilder
         }
     }
 
+    /// <summary>Ghi số; định dạng theo giá trị: nguyên "#,##0", có phần lẻ "#,##0.##" (không có dấu phẩy thừa).</summary>
     private static void SetNumber(IXLCell cell, decimal? value)
     {
         if (value is { } number)
         {
             cell.Value = (double)number;
-            cell.Style.NumberFormat.Format = NumberFormat;
+            cell.Style.NumberFormat.Format = number == decimal.Truncate(number) ? NumberFormat : DecimalFormat;
         }
+    }
+
+    /// <summary>
+    /// Ô công thức / ô người dùng gõ (không biết trước giá trị): mặc định "#,##0", ô có phần lẻ thì định dạng có điều kiện
+    /// đổi sang "#,##0.##". <paramref name="redNegative"/>: số âm chữ đỏ (cột Chênh lệch).
+    /// Gọi SAU khi đã ghi giá trị / định dạng từng ô của vùng (định dạng vùng ghi đè định dạng từng ô).
+    /// </summary>
+    private static void ApplySmartNumberFormat(IXLRange range, bool redNegative = false)
+    {
+        range.Style.NumberFormat.Format = redNegative ? $"{NumberFormat};[Red]-{NumberFormat}" : NumberFormat;
+        var first = range.FirstCell().Address.ToStringRelative();
+        range.AddConditionalFormat()
+            .WhenIsTrue($"AND(ISNUMBER({first}),MOD({first},1)<>0)")
+            .NumberFormat.Format = redNegative ? $"{DecimalFormat};[Red]-{DecimalFormat}" : DecimalFormat;
+    }
+
+    /// <summary>
+    /// ClosedXML ghi định dạng số của định dạng có điều kiện (dxf) trùng Id với định dạng số của ô (vd cả "#,##0" và
+    /// "#,##0.##" cùng Id 164) → Excel có thể hiện sai định dạng. Đánh lại Id riêng (từ 300) cho định dạng số của dxf.
+    /// </summary>
+    internal static void FixConditionalNumberFormatIds(Stream stream)
+    {
+        stream.Position = 0;
+        using (var document = SpreadsheetDocument.Open(stream, true))
+        {
+            var formats = document.WorkbookPart?.WorkbookStylesPart?.Stylesheet?.DifferentialFormats;
+            if (formats is not null)
+            {
+                uint nextId = 300;
+                foreach (var numberFormat in formats.Descendants<DocumentFormat.OpenXml.Spreadsheet.NumberingFormat>())
+                {
+                    numberFormat.NumberFormatId = nextId++;
+                }
+
+                document.WorkbookPart!.WorkbookStylesPart!.Stylesheet!.Save();
+            }
+        }
+
+        stream.Position = 0;
     }
 
     /// <summary>Số kiểu Việt Nam (2.467,44), không phụ thuộc culture của Server.</summary>

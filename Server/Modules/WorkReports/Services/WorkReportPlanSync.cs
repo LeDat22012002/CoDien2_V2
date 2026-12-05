@@ -326,33 +326,102 @@ public class WorkReportPlanSync(
             changed.Add(material.WeeklyFormId);
         }
 
+        // ===== Mã báo cáo theo mã kế hoạch (05/12/2026) =====
+        // Dòng kế hoạch dùng chung 1 mã (việc làm tiếp nhiều ngày) → các dòng báo cáo tương ứng cũng dùng chung 1 mã báo cáo.
+        var newCodeGroups = GroupReportCodes(reportByPlan.Values, planItems, needCode, changed);
+
         if (changed.Count == 0)
         {
             return changed;
         }
 
-        var categories = needCode.Count == 0
+        var categories = newCodeGroups.Count == 0
             ? new Dictionary<int, WorkCategory>()
             : (await categoryRepository.GetListAsync(includeInactive: true, cancellationToken)).ToDictionary(x => x.Id);
         await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            // Cấp mã báo cáo theo thứ tự đầu mục rồi mã kế hoạch (giống thứ tự trên bảng)
-            foreach (var item in needCode
-                         .OrderBy(x => x.WeeklyFormId)
-                         .ThenBy(x => categories.GetValueOrDefault(x.WorkCategoryId)?.SortOrder ?? int.MaxValue)
-                         .ThenBy(x => x.WorkCategoryId)
-                         .ThenBy(x => x.SortOrder))
+            // Cấp mã báo cáo theo thứ tự đầu mục rồi mã kế hoạch (giống thứ tự trên bảng); 1 nhóm dùng chung 1 số
+            foreach (var group in newCodeGroups
+                         .OrderBy(x => x[0].WeeklyFormId)
+                         .ThenBy(x => categories.GetValueOrDefault(x[0].WorkCategoryId)?.SortOrder ?? int.MaxValue)
+                         .ThenBy(x => x[0].WorkCategoryId)
+                         .ThenBy(x => x.Min(item => item.SortOrder)))
             {
-                var seq = await formRepository.NextCodeSeqAsync(item.WeeklyFormId, Phase, item.WorkCategoryId, ct);
-                item.CodeSeq = seq;
-                item.Code = WeeklyFormRules.BuildCode(
-                    forms[item.WeeklyFormId].CodePrefix,
-                    categories.GetValueOrDefault(item.WorkCategoryId)?.CodeSuffix ?? string.Empty,
+                var first = group[0];
+                var seq = await formRepository.NextCodeSeqAsync(first.WeeklyFormId, Phase, first.WorkCategoryId, ct);
+                var code = WeeklyFormRules.BuildCode(
+                    forms[first.WeeklyFormId].CodePrefix,
+                    categories.GetValueOrDefault(first.WorkCategoryId)?.CodeSuffix ?? string.Empty,
                     seq);
+                foreach (var item in group)
+                {
+                    item.CodeSeq = seq;
+                    item.Code = code;
+                }
             }
         }, cancellationToken);
 
         return changed;
+    }
+
+    /// <summary>
+    /// Nhóm dòng báo cáo lấy từ kế hoạch theo (form, mã kế hoạch, đầu mục): mọi dòng trong nhóm dùng chung 1 mã báo cáo.
+    /// Nhóm giữ mã báo cáo đang dùng nhiều nhất của các thành viên (chưa nhóm nào khác giữ; dòng vừa đổi đầu mục không
+    /// mang mã cũ theo); thành viên khác mã thì đổi theo (đánh dấu form đã đổi). Nhóm chưa có mã dùng được → trả về để cấp
+    /// mã mới (trong transaction). Kế hoạch tách 1 dòng ra mã khác → dòng báo cáo đó sang nhóm mới, nhận mã mới.
+    /// </summary>
+    private static List<List<WorkReportItem>> GroupReportCodes(
+        IEnumerable<WorkReportItem> reports,
+        IReadOnlyList<WorkPlanItem> planItems,
+        IReadOnlyCollection<WorkReportItem> needCode,
+        HashSet<int> changed)
+    {
+        var planById = planItems.ToDictionary(x => x.Id);
+        // Dòng có sẵn vừa đổi đầu mục: mã cũ (theo đầu mục cũ) không dùng làm mã nhóm
+        var categoryChanged = needCode.Where(x => !string.IsNullOrEmpty(x.Code)).ToHashSet();
+        var newCodeGroups = new List<List<WorkReportItem>>();
+        foreach (var formReports in reports
+                     .Where(x => !x.IsDeleted && x.PlanItemId is { } planId && planById.ContainsKey(planId))
+                     .GroupBy(x => x.WeeklyFormId))
+        {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var groups = formReports
+                .GroupBy(x => (Code: planById[x.PlanItemId!.Value].Code.Trim().ToUpperInvariant(), x.WorkCategoryId))
+                .OrderBy(g => g.Min(x => planById[x.PlanItemId!.Value].CodeSeq))
+                .ThenBy(g => g.Key.Code, StringComparer.Ordinal);
+            foreach (var group in groups)
+            {
+                var members = group.ToList();
+                var keep = members
+                    .Where(x => !string.IsNullOrEmpty(x.Code) && !categoryChanged.Contains(x) && !used.Contains(x.Code))
+                    .GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
+                    .OrderByDescending(g => g.Count())
+                    .ThenBy(g => g.Min(x => x.CodeSeq))
+                    .Select(g => g.First())
+                    .FirstOrDefault();
+                if (keep is null)
+                {
+                    newCodeGroups.Add(members);
+                    foreach (var member in members)
+                    {
+                        changed.Add(member.WeeklyFormId);
+                    }
+
+                    continue;
+                }
+
+                used.Add(keep.Code);
+                foreach (var member in members.Where(x =>
+                             !string.Equals(x.Code, keep.Code, StringComparison.OrdinalIgnoreCase) || x.CodeSeq != keep.CodeSeq))
+                {
+                    member.Code = keep.Code;
+                    member.CodeSeq = keep.CodeSeq;
+                    changed.Add(member.WeeklyFormId);
+                }
+            }
+        }
+
+        return newCodeGroups;
     }
 
     /// <summary>Chép cột (3)–(11) của kế hoạch sang dòng báo cáo; true nếu có thay đổi.</summary>

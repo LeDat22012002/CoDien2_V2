@@ -178,6 +178,14 @@ public abstract class WorkItemRequestBase
 {
     public int WorkCategoryId { get; set; }
 
+    /// <summary>
+    /// (4) Mã công việc (05/12/2026). Thêm dòng: trống = tự sinh; ghi mã ĐANG CÓ của tổ/kíp (cùng tuần, giai đoạn) = dùng
+    /// lại mã đó cho việc làm tiếp ngày khác (cùng đầu mục, mỗi mã mỗi ngày 1 dòng). Sửa dòng: trống / đúng mã hiện tại =
+    /// giữ mã (đổi đầu mục thì cấp mã mới); mã đang có khác = chuyển sang dùng chung mã đó.
+    /// Dòng báo cáo lấy từ kế hoạch: bỏ qua (mã theo kế hoạch).
+    /// </summary>
+    public string? Code { get; set; }
+
     /// <summary>Có trong danh mục thiết bị thì tự gắn EquipmentId; không có = gõ tự do.</summary>
     public string? EquipmentCode { get; set; }
 

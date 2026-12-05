@@ -430,6 +430,11 @@ export interface WorkItemWorkerRequest {
 
 interface WorkItemRequestBase {
   workCategoryId: number;
+  /**
+   * (4) Mã công việc (05/12/2026). Trống = tự sinh (thêm) / giữ mã (sửa). Ghi mã đang có của tổ/kíp (cùng tuần) = dùng
+   * chung mã cho việc làm tiếp ngày khác (cùng đầu mục, mỗi mã mỗi ngày 1 dòng). Dòng báo cáo lấy từ kế hoạch: bỏ qua.
+   */
+  code?: string | null;
   equipmentCode?: string | null;
   equipmentName?: string | null;
   description: string;

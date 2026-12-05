@@ -19,6 +19,9 @@ public interface IWorkItemRepository<TItem> where TItem : class
 
     Task<int> GetMaxSortOrderAsync(int formId, CancellationToken cancellationToken);
 
+    /// <summary>Các dòng (chưa xóa) của form đang dùng mã code (không phân biệt hoa thường).</summary>
+    Task<IReadOnlyList<WorkItemCodeUsage>> GetCodeUsagesAsync(int formId, string code, CancellationToken cancellationToken);
+
     void Add(TItem item);
 
     void Remove(TItem item);
@@ -26,6 +29,9 @@ public interface IWorkItemRepository<TItem> where TItem : class
     /// <summary>Gắn rowVersion client gửi lên làm giá trị gốc để EF phát hiện người khác đã sửa (409).</summary>
     void PrepareConcurrentUpdate(TItem item, byte[] clientRowVersion);
 }
+
+/// <summary>1 dòng đang dùng 1 mã công việc: để kiểm tra dùng chung mã (cùng đầu mục, khác ngày).</summary>
+public sealed record WorkItemCodeUsage(int Id, string Code, int WorkCategoryId, DateOnly StartDate, DateOnly EndDate, int CodeSeq);
 
 public interface IWorkPlanItemRepository : IWorkItemRepository<WorkPlanItem>;
 

@@ -36,17 +36,17 @@ const formatIsoDate = (value: string) => {
  * Giờ công của kíp khi lọc ngày (04/12/2026, Server/Docs/HUONG_DAN_GIO_CONG_KIP.md): 600 phút/ca × số ngày có việc.
  * Không lọc ngày (cả tuần) và tổ HC: không ghi.
  */
-const shiftCapacityText = (row: WorkReportSummaryRow) => {
-  if (
-    row.laborType !== "KIP" ||
-    row.dailyCapacityMinutes == null ||
-    row.capacityDays == null
-  )
-    return undefined;
-  return row.capacityDays === 0
-    ? "Không có ngày có việc trong khoảng lọc (kíp nghỉ ca / chưa nhập): quy đổi 0."
-    : `Giờ công: ${formatNumber(row.dailyCapacityMinutes)} phút/ca × ${row.capacityDays} ngày có việc = ${formatNumber(row.capacityMinutes)} phút.`;
-};
+// const shiftCapacityText = (row: WorkReportSummaryRow) => {
+//   if (
+//     row.laborType !== "KIP" ||
+//     row.dailyCapacityMinutes == null ||
+//     row.capacityDays == null
+//   )
+//     return undefined;
+//   return row.capacityDays === 0
+//     ? "Không có ngày có việc trong khoảng lọc (kíp nghỉ ca / chưa nhập): quy đổi 0."
+//     : `Giờ công: ${formatNumber(row.dailyCapacityMinutes)} phút/ca × ${row.capacityDays} ngày có việc = ${formatNumber(row.capacityMinutes)} phút.`;
+// };
 
 /**
  * Chỉ khi vượt: nhân lực quy đổi theo giờ công > nhân lực theo số nhân sự thực tế (quân số − vắng).
@@ -55,8 +55,7 @@ const shiftCapacityText = (row: WorkReportSummaryRow) => {
  */
 const overloadText = (row: WorkReportSummaryRow): string[] => {
   const attendance = row.attendance;
-  if (!attendance?.isOverloaded || attendance.averagePresent == null)
-    return [];
+  if (!attendance?.isOverloaded || attendance.averagePresent == null) return [];
   const days = attendance.days;
   if (days.length === 1) {
     const present = days[0].present ?? attendance.averagePresent;
@@ -70,7 +69,7 @@ const overloadText = (row: WorkReportSummaryRow): string[] => {
 };
 
 const manpowerTooltip = (row: WorkReportSummaryRow) => {
-  const lines = [shiftCapacityText(row), ...overloadText(row)].filter(
+  const lines = [/* shiftCapacityText(row), */ ...overloadText(row)].filter(
     (line): line is string => Boolean(line),
   );
   return lines.length ? (

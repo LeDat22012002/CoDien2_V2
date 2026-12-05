@@ -152,9 +152,10 @@ public class WorkReportService(
 
         await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            var seq = await formRepository.NextCodeSeqAsync(formId, Phase, category.Id, ct);
-            item.CodeSeq = seq;
-            item.Code = WeeklyFormRules.BuildCode(context.Form.CodePrefix, category.CodeSuffix, seq);
+            // (4) trống = tự sinh; mã đang có của báo cáo = dùng chung mã (việc làm tiếp ngày khác)
+            (item.Code, item.CodeSeq) = await support.ResolveCodeAsync(
+                itemRepository, context.Form, Phase, category, null, null, 0, false, request.Code,
+                item.StartDate, item.EndDate, ct);
             itemRepository.Add(item);
         }, cancellationToken);
 
@@ -207,7 +208,7 @@ public class WorkReportService(
         }
 
         ApplyResultFields(item, request);
-        await SaveChangeAsync(item, context, request.RowVersion, newCategory, cancellationToken);
+        await SaveChangeAsync(item, context, request.RowVersion, newCategory, isUnplanned ? request.Code : null, cancellationToken);
         return await ToDtoAsync(item, cancellationToken);
     }
 
@@ -251,29 +252,34 @@ public class WorkReportService(
         return (item, context);
     }
 
-    /// <summary>Lưu dòng đã sửa (đổi đầu mục → cấp mã mới), báo trang đang xem tải lại.</summary>
+    /// <summary>
+    /// Lưu dòng đã sửa, báo trang đang xem tải lại. Việc phát sinh (<paramref name="code"/> khác null hoặc đổi đầu mục):
+    /// mã (4) giữ / dùng chung mã đang có / đổi đầu mục → cấp mã mới. Dòng từ kế hoạch: mã theo kế hoạch, không đổi.
+    /// </summary>
     private async Task SaveChangeAsync(
         WorkReportItem item,
         WeeklyFormContext context,
         string? rowVersion,
         WorkCategory? newCategory,
+        string? code,
         CancellationToken cancellationToken)
     {
         itemRepository.PrepareConcurrentUpdate(item, WorkItemSupport.ParseRowVersion(rowVersion));
         try
         {
-            if (newCategory is null)
+            if (item.PlanItemId is not null)
             {
                 await unitOfWork.SaveChangesAsync(cancellationToken);
             }
             else
             {
+                var category = newCategory ?? await support.GetCategoryAsync(item.WorkCategoryId, cancellationToken);
                 await unitOfWork.ExecuteInTransactionAsync(async ct =>
                 {
-                    var seq = await formRepository.NextCodeSeqAsync(item.WeeklyFormId, Phase, newCategory.Id, ct);
-                    item.WorkCategoryId = newCategory.Id;
-                    item.CodeSeq = seq;
-                    item.Code = WeeklyFormRules.BuildCode(context.Form.CodePrefix, newCategory.CodeSuffix, seq);
+                    (item.Code, item.CodeSeq) = await support.ResolveCodeAsync(
+                        itemRepository, context.Form, Phase, category, item.Id, item.Code, item.CodeSeq,
+                        newCategory is not null, code, item.StartDate, item.EndDate, ct);
+                    item.WorkCategoryId = category.Id;
                 }, cancellationToken);
             }
         }

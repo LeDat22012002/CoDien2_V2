@@ -25,10 +25,16 @@ public class WorkItemSupport(
     IEquipmentService equipmentService,
     IWorkerOptionService workerOptionService,
     IWorkReportUnitRepository unitRepository,
-    IWorkReportAbsenceRepository absenceRepository)
+    IWorkReportAbsenceRepository absenceRepository,
+    IWeeklyFormRepository formRepository)
 {
     private const int MaxEngineers = 20;
     public const int SortOrderStep = 10;
+
+    /// <summary>Đầu mục hiện tại của dòng (kể cả đã ngừng dùng) để kiểm tra mã dùng chung.</summary>
+    public async Task<WorkCategory> GetCategoryAsync(int categoryId, CancellationToken cancellationToken) =>
+        await categoryRepository.GetByIdAsync(categoryId, cancellationToken)
+        ?? throw new NotFoundException("Không tìm thấy đầu mục công việc của dòng.");
 
     public async Task<WorkCategory> GetUsableCategoryAsync(int categoryId, int workshopId, CancellationToken cancellationToken)
     {
@@ -344,6 +350,7 @@ public class WorkItemSupport(
     /// <summary>Chuẩn hóa phần chung; ngày kết thúc trống = ngày bắt đầu.</summary>
     public static void NormalizeCommon(WorkItemRequestBase request)
     {
+        request.Code = TextNormalizer.TrimToNull(request.Code)?.ToUpperInvariant();
         request.EquipmentCode = TextNormalizer.TrimToNull(request.EquipmentCode);
         request.EquipmentName = TextNormalizer.TrimToNull(request.EquipmentName);
         request.Description = request.Description?.Trim() ?? string.Empty;
@@ -366,6 +373,86 @@ public class WorkItemSupport(
     }
 
     public static decimal? RoundOrNull(decimal? value) => value is { } number ? Math.Round(number, 2) : null;
+
+    /// <summary>
+    /// Mã công việc (4) của dòng đang thêm / sửa (05/12/2026). GỌI TRONG TRANSACTION (khóa gán mã của form + giai đoạn,
+    /// giữ tới hết transaction):
+    /// - Thêm dòng, <paramref name="requestedCode"/> trống → tự sinh (bộ đếm, không dùng lại số).
+    /// - Sửa dòng, mã trống hoặc đúng mã hiện tại → giữ mã; nhưng đổi đầu mục → cấp mã mới theo đầu mục mới (như trước).
+    /// - Ghi mã khác: phải là mã ĐANG CÓ trong form (cùng tuần, giai đoạn), cùng đầu mục, và không có dòng nào cùng mã trùng
+    ///   ngày (mỗi mã mỗi ngày 1 dòng) → dùng chung mã đó (việc làm tiếp ngày khác).
+    /// Sai → 400 trường "code".
+    /// </summary>
+    /// <param name="itemId">Dòng đang sửa (null = thêm mới).</param>
+    public async Task<(string Code, int CodeSeq)> ResolveCodeAsync<TItem>(
+        IWorkItemRepository<TItem> items,
+        WeeklyForm form,
+        string phase,
+        WorkCategory category,
+        int? itemId,
+        string? currentCode,
+        int currentSeq,
+        bool categoryChanged,
+        string? requestedCode,
+        DateOnly startDate,
+        DateOnly endDate,
+        CancellationToken cancellationToken)
+        where TItem : class
+    {
+        await formRepository.LockCodesAsync(form.Id, phase, cancellationToken);
+
+        var requested = TextNormalizer.TrimToNull(requestedCode)?.ToUpperInvariant();
+        var isCurrent = itemId is not null && currentCode is not null
+                        && (requested is null || string.Equals(requested, currentCode, StringComparison.OrdinalIgnoreCase));
+        if (isCurrent && categoryChanged)
+        {
+            // Đổi đầu mục mà giữ mã cũ: cấp mã mới theo đầu mục mới (rời nhóm dùng chung mã nếu có)
+            requested = null;
+        }
+        else if (isCurrent)
+        {
+            requested = currentCode;
+        }
+
+        if (requested is null)
+        {
+            var seq = await formRepository.NextCodeSeqAsync(form.Id, phase, category.Id, cancellationToken);
+            return (WeeklyFormRules.BuildCode(form.CodePrefix, category.CodeSuffix, seq), seq);
+        }
+
+        var others = (await items.GetCodeUsagesAsync(form.Id, requested, cancellationToken))
+            .Where(x => x.Id != itemId)
+            .ToList();
+        if (others.Count == 0)
+        {
+            if (isCurrent)
+            {
+                return (currentCode!, currentSeq);
+            }
+
+            throw CodeError($"Mã {requested} chưa có trong tổ/kíp tuần này. Để trống ô Mã công việc để hệ thống tự sinh mã, "
+                            + "hoặc chép đúng mã của dòng đã có (việc làm tiếp ngày khác).");
+        }
+
+        if (others.Any(x => x.WorkCategoryId != category.Id))
+        {
+            var otherCategory = await categoryRepository.GetByIdAsync(
+                others.First(x => x.WorkCategoryId != category.Id).WorkCategoryId, cancellationToken);
+            throw CodeError($"Mã {requested} đang dùng cho đầu mục {otherCategory?.Code ?? "khác"}: các dòng dùng chung mã phải "
+                            + "cùng đầu mục (3).");
+        }
+
+        if (others.FirstOrDefault(x => x.StartDate <= endDate && x.EndDate >= startDate) is { } clash)
+        {
+            throw CodeError($"Mã {requested} đã có dòng ngày {clash.StartDate:dd/MM/yyyy}: mỗi mã chỉ 1 dòng mỗi ngày.");
+        }
+
+        // Giữ đúng cách viết hoa / thường của mã đang có (mã gõ tay đã chuyển chữ hoa)
+        return isCurrent ? (currentCode!, currentSeq) : (others[0].Code, others.Min(x => x.CodeSeq));
+    }
+
+    private static ValidationException CodeError(string message) =>
+        new("Dữ liệu không hợp lệ.", new Dictionary<string, string[]> { ["code"] = [message] });
 
     /// <summary>Gán trường chung (đầu mục và mã gán riêng).</summary>
     public static void ApplyCommonFields<TWorker>(

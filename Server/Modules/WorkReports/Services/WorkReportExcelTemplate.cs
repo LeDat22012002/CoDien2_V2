@@ -145,6 +145,7 @@ public static partial class WorkReportExcelBuilder
 
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
+        FixConditionalNumberFormatIds(stream);
         if (pieChart is not null)
         {
             WorkReportExcelChart.AddPieChart(stream, pieChart);
@@ -238,6 +239,16 @@ public static partial class WorkReportExcelBuilder
             permit.ErrorStyle = XLErrorStyle.Warning;
             permit.ErrorTitle = "GPLV";
             permit.ErrorMessage = $"Chọn {string.Join(" / ", WorkPermitValues.All)} (hoặc để trống).";
+        }
+
+        // (11) Giờ KH, (12) Thực tế, (13) Chênh lệch: người dùng gõ / công thức nên định dạng theo giá trị lúc hiển thị
+        // (số nguyên không có dấu phẩy thừa "60,"), cả phần dưới bảng cho dòng chèn thêm
+        var numberStart = WorkReportTemplateLayout.UnitDataStartRow + 1;
+        ApplySmartNumberFormat(sheet.Range(numberStart, 11, validationEnd, 11));
+        if (!isPlan)
+        {
+            ApplySmartNumberFormat(sheet.Range(numberStart, 12, validationEnd, 12));
+            ApplySmartNumberFormat(sheet.Range(numberStart, 13, validationEnd, 13), redNegative: true);
         }
 
         sheet.Column(idColumn).Hide();
@@ -362,7 +373,7 @@ public static partial class WorkReportExcelBuilder
             // (13) Chênh lệch = kế hoạch − thực tế; thực tế trống (chưa nhập) → trống
             var diff = sheet.Cell(row, 13);
             diff.FormulaA1 = $"IF(L{row}=\"\",\"\",N(K{row})-N(L{row}))";
-            diff.Style.NumberFormat.Format = "#,##0.##;[Red]-#,##0.##";
+            diff.Style.NumberFormat.Format = $"{NumberFormat};[Red]-{NumberFormat}";
             sheet.Cell(row, 14).Style.NumberFormat.Format = "0%";
         }
     }
@@ -462,6 +473,14 @@ public static partial class WorkReportExcelBuilder
         var body = sheet.Range(WorkReportTemplateLayout.MaterialDataStartRow, 1, lastRow, lastColumn);
         ApplyBorders(body);
         body.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+
+        // Số lượng (KH / thực tế): định dạng theo giá trị lúc hiển thị (0,5 hiện số lẻ; 2 không có dấu phẩy thừa)
+        var quantityEnd = lastRow + ValidationExtraRows;
+        ApplySmartNumberFormat(sheet.Range(WorkReportTemplateLayout.MaterialDataStartRow, plannedColumn, quantityEnd, plannedColumn));
+        if (actualColumn != plannedColumn)
+        {
+            ApplySmartNumberFormat(sheet.Range(WorkReportTemplateLayout.MaterialDataStartRow, actualColumn, quantityEnd, actualColumn));
+        }
 
         // Ngày sử dụng: ô chữ cả phần dưới bảng (dòng chèn thêm) để Excel không đổi ngày/tháng
         sheet.Range(WorkReportTemplateLayout.MaterialDataStartRow, dateColumn, lastRow + ValidationExtraRows, dateColumn)
@@ -596,6 +615,12 @@ public static partial class WorkReportExcelBuilder
                 cell.FormulaA1 = $"SUM({letter}{firstDataRow}:{letter}{lastDataRow})";
                 cell.Style.NumberFormat.Format = column == manpowerColumn ? "#,##0.00" : NumberFormat;
             }
+        }
+
+        // Phút theo đầu mục + tổng (công thức): số nguyên không có dấu phẩy thừa, có phần lẻ thì hiện số lẻ
+        if (columns.Count > 0)
+        {
+            ApplySmartNumberFormat(sheet.Range(firstDataRow, 5, row, totalColumn));
         }
 
         sheet.Range(row, 1, row, noteColumn).Style.Font.Bold = true;
@@ -786,7 +811,7 @@ public static partial class WorkReportExcelBuilder
             ("- Dòng bị người khác sửa trên web sau khi tải file: mặc định giữ bản web (chọn ghi đè ở bước xem trước nếu cần). Nên tải file mẫu mới mỗi lần nhập.", false),
             ("2. Cách ghi từng cột", true),
             ("- (3) Công việc thực hiện: chọn trong danh sách (BT-LV1, BT-LV2, BT Phản ứng…).", false),
-            ("- (4) Mã công việc: dòng đã có giữ nguyên mã. Dòng mới cần gắn vật tư thì tự ghi 1 mã tạm (vd M1, M2), không trùng trong file; hệ thống cấp mã chính thức khi nhập.", false),
+            ("- (4) Mã công việc: dòng đã có giữ nguyên mã. Dòng mới: để trống = hệ thống tự cấp mã. Việc làm tiếp ngày khác: chép đúng mã của dòng đã có (cùng đầu mục (3), mỗi mã mỗi ngày 1 dòng). Việc mới làm nhiều ngày trong file: các dòng ghi cùng 1 mã tạm (vd M1) → được cấp chung 1 mã; mã tạm cũng dùng để gắn vật tư.", false),
             ("- (7) Ngày thực hiện: chỉ 1 ngày (vd 18/11/2026), trong tuần đang nhập. Việc làm nhiều ngày thì mỗi ngày 1 dòng.", false),
             ("- (9) Tên người thực hiện: cách nhau dấu phẩy, ghi đúng họ tên (xem sheet DS NHÂN SỰ: chuột phải tên sheet → Unhide); \"Cả tổ\" = cả tổ/kíp. Tên không khớp vẫn được nhập (đánh dấu để kiểm tra).", false),
             ("- (10) Tên KTV phụ trách: họ tên kỹ sư được phân công tổ/kíp (hoặc chính người nhập file), nhiều người cách nhau dấu phẩy; để trống = người nhập file.", false),
@@ -819,7 +844,7 @@ public static partial class WorkReportExcelBuilder
         lines.AddRange(
         [
             ("3. Vật tư (sheet VẬT TƯ SỬ DỤNG)", true),
-            ("- Cột Mã công việc phải trùng mã ở cột (4) của sheet tổ/kíp (kể cả mã tạm của dòng mới); không trùng sẽ báo lỗi khi nhập.", false),
+            ("- Cột Mã công việc phải trùng mã ở cột (4) của sheet tổ/kíp (kể cả mã tạm của dòng mới); không trùng sẽ báo lỗi khi nhập. Mã có nhiều dòng (nhiều ngày): ghi Ngày sử dụng trùng ngày của dòng cần gắn.", false),
             (isPlan
                 ? "- Số lượng: số lượng kế hoạch. Mục đích: chọn trong danh sách (BTBD, BTSC…)."
                 : "- Số lượng kế hoạch (xám) chỉ xem; Số lượng thực tế: để trống = bằng kế hoạch, ghi 0 nếu không dùng. Mục đích: chọn trong danh sách.", false),

@@ -273,7 +273,9 @@ public class WorkReportImportService(
             throw new BusinessException($"Quá nhiều dòng (tối đa {WorkReportImportReader.MaxRows:N0}).");
         }
 
-        var items = MatchPastedItems(parsed.Items, form, formItems);
+        var week = await weekRepository.GetByIdAsync(request.WeekId, cancellationToken)
+                   ?? throw new NotFoundException("Không tìm thấy kỳ tuần.");
+        var items = MatchPastedItems(parsed.Items, form, formItems, week);
         var materials = MatchPastedMaterials(parsed.Materials, form, formMaterials, formItems, out var byEquipment);
         var data = new WorkReportImportDataDto
         {
@@ -315,28 +317,44 @@ public class WorkReportImportService(
     }
 
     /// <summary>
-    /// Dòng dán → dòng có sẵn: theo ID (cột ẩn, đúng tổ/kíp) hoặc trùng Mã công việc (4) → sửa dòng đó (phiên bản dòng
-    /// lấy từ cột ẩn nếu đúng dòng, không có thì lấy bản web hiện tại). Còn lại là dòng mới: ô (3) trống thì lấy đầu mục
-    /// của dòng nhóm phía trên. Mỗi dòng web chỉ ghép 1 lần (dòng dán trùng mã sau đó thành dòng mới → báo trùng mã).
+    /// Dòng dán → dòng có sẵn: theo ID (cột ẩn, đúng tổ/kíp) hoặc trùng Mã công việc (4) + ngày (7) → sửa dòng đó (phiên
+    /// bản dòng lấy từ cột ẩn nếu đúng dòng, không có thì lấy bản web hiện tại). 05/12/2026: 1 mã dùng cho nhiều ngày →
+    /// cùng mã khác ngày là dòng MỚI dùng chung mã (việc làm tiếp); ngày không đọc được mà mã chỉ có 1 dòng thì ghép dòng đó.
+    /// Còn lại là dòng mới: ô (3) trống thì lấy đầu mục của dòng nhóm phía trên. Mỗi dòng web chỉ ghép 1 lần.
     /// </summary>
     private static List<WorkReportImportItemRow> MatchPastedItems(
-        IReadOnlyList<WorkReportPasteItem> pasted, WeeklyFormDto form, IReadOnlyList<WorkItemDtoBase> formItems)
+        IReadOnlyList<WorkReportPasteItem> pasted, WeeklyFormDto form, IReadOnlyList<WorkItemDtoBase> formItems,
+        WorkWeek week)
     {
         var byId = formItems.ToDictionary(x => x.Id);
-        var byCode = formItems
-            .GroupBy(x => x.Code.Trim().ToUpperInvariant())
-            .ToDictionary(g => g.Key, g => g.First());
+        var byCode = formItems.ToLookup(x => x.Code.Trim().ToUpperInvariant());
         var matched = new HashSet<int>();
         var result = new List<WorkReportImportItemRow>();
+
+        WorkItemDtoBase? ByCodeAndDate(WorkReportImportItemRow row)
+        {
+            if (TextNormalizer.TrimToNull(row.Code) is not { } code)
+            {
+                return null;
+            }
+
+            var rows = byCode[code.ToUpperInvariant()].Where(x => !matched.Contains(x.Id)).ToList();
+            var dates = WorkReportImportParser.FixSwappedDayMonth(row.Dates, week) ?? row.Dates;
+            if (!WorkReportImportParser.TryParseDateRange(dates, week, out var start, out _))
+            {
+                return rows.Count == 1 ? rows[0] : null;
+            }
+
+            return rows.FirstOrDefault(x => x.StartDate <= start && x.EndDate >= start);
+        }
+
         foreach (var (row, inheritedCategory) in pasted)
         {
             row.FormId = form.FormId;
             row.SheetName = form.UnitName;
             var web = row.Id is { } id && byId.TryGetValue(id, out var withId)
                 ? withId
-                : TextNormalizer.TrimToNull(row.Code) is { } code && byCode.TryGetValue(code.ToUpperInvariant(), out var withCode)
-                    ? withCode
-                    : null;
+                : ByCodeAndDate(row);
             if (web is not null && matched.Add(web.Id))
             {
                 if (row.Id != web.Id || string.IsNullOrWhiteSpace(row.RowVersion))
@@ -473,16 +491,27 @@ public class WorkReportImportService(
         Evaluation evaluation, bool isPlan, WorkReportImportResultDto result, CancellationToken cancellationToken) =>
         unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            // Mã tạm của dòng mới (theo tổ/kíp) → Id dòng vừa thêm, để gắn vật tư
-            var newItemIds = new Dictionary<(int FormId, string Code), int>();
+            // Dòng mới ghi mã (theo tổ/kíp, ngày) → Id dòng vừa thêm, để gắn vật tư
+            var newItemIds = new Dictionary<(int FormId, string Code, DateOnly Date), int>();
+            // Mã tạm (M1…) → mã chính thức cấp cho dòng mới đầu tiên ghi mã đó: các dòng sau cùng mã tạm dùng chung mã này
+            var realCodes = new Dictionary<(int FormId, string Code), string>();
             foreach (var action in evaluation.Items)
             {
                 try
                 {
-                    var itemId = await SaveItemAsync(action, isPlan, result, ct);
+                    if (action.Id is null && action.TempCode is { } temp && !action.ReuseWebCode)
+                    {
+                        action.Request.Code = realCodes.GetValueOrDefault((action.Row.FormId, temp));
+                    }
+
+                    var (itemId, itemCode) = await SaveItemAsync(action, isPlan, result, ct);
                     if (action.Id is null && action.TempCode is { } code)
                     {
-                        newItemIds[(action.Row.FormId, code)] = itemId;
+                        realCodes.TryAdd((action.Row.FormId, code), itemCode);
+                        if (action.Date is { } date)
+                        {
+                            newItemIds[(action.Row.FormId, code, date)] = itemId;
+                        }
                     }
                 }
                 catch (AppException ex)
@@ -496,7 +525,7 @@ public class WorkReportImportService(
                 try
                 {
                     action.Request.WorkItemId = action.WorkItemId
-                                                ?? newItemIds[(action.Row.FormId, action.TempItemCode!)];
+                                                ?? newItemIds[(action.Row.FormId, action.TempItemCode!, action.TempItemDate!.Value)];
                     var service = isPlan ? (IWorkMaterialService)planMaterialService : reportMaterialService;
                     if (action.Id is { } id)
                     {
@@ -516,7 +545,8 @@ public class WorkReportImportService(
             }
         }, cancellationToken);
 
-    private async Task<int> SaveItemAsync(
+    /// <returns>Id và mã công việc của dòng đã lưu.</returns>
+    private async Task<(int Id, string Code)> SaveItemAsync(
         ItemAction action, bool isPlan, WorkReportImportResultDto result, CancellationToken cancellationToken)
     {
         if (isPlan)
@@ -524,25 +554,27 @@ public class WorkReportImportService(
             var request = (UpdatePlanItemRequest)action.Request;
             if (action.Id is { } planId)
             {
-                await planService.UpdateAsync(planId, request, cancellationToken);
+                var updated = await planService.UpdateAsync(planId, request, cancellationToken);
                 result.UpdatedItems++;
-                return planId;
+                return (planId, updated.Code);
             }
 
             result.CreatedItems++;
-            return (await planService.CreateAsync(action.Row.FormId, request, cancellationToken)).Id;
+            var created = await planService.CreateAsync(action.Row.FormId, request, cancellationToken);
+            return (created.Id, created.Code);
         }
 
         var reportRequest = (UpdateReportItemRequest)action.Request;
         if (action.Id is not { } id)
         {
             result.CreatedItems++;
-            return (await reportService.CreateAsync(action.Row.FormId, reportRequest, cancellationToken)).Id;
+            var created = await reportService.CreateAsync(action.Row.FormId, reportRequest, cancellationToken);
+            return (created.Id, created.Code);
         }
 
-        await reportService.UpdateAsync(id, reportRequest, cancellationToken);
+        var saved = await reportService.UpdateAsync(id, reportRequest, cancellationToken);
         result.UpdatedItems++;
-        return id;
+        return (id, saved.Code);
     }
 
     // ===== Kiểm tra =====
@@ -552,8 +584,8 @@ public class WorkReportImportService(
         public required WeeklyFormDto Form { get; init; }
         public required IReadOnlyDictionary<int, WorkItemDtoBase> ItemsById { get; init; }
 
-        /// <summary>Mã công việc web (chữ hoa) → dòng.</summary>
-        public required IReadOnlyDictionary<string, WorkItemDtoBase> ItemsByCode { get; init; }
+        /// <summary>Mã công việc web (chữ hoa) → các dòng (1 mã có thể dùng cho nhiều ngày, 05/12/2026).</summary>
+        public required ILookup<string, WorkItemDtoBase> ItemsByCode { get; init; }
 
         public required IReadOnlyList<WorkerOptionDto> Members { get; init; }
 
@@ -568,8 +600,16 @@ public class WorkReportImportService(
         /// <summary>UpdatePlanItemRequest / UpdateReportItemRequest (dòng mới dùng như request thêm).</summary>
         public required WorkItemRequestBase Request { get; init; }
 
-        /// <summary>Mã tạm (chữ hoa) của dòng mới để vật tư gắn vào.</summary>
+        /// <summary>
+        /// Mã (chữ hoa) ghi ở dòng mới: mã tạm (M1…, dòng mới cùng mã tạm dùng chung 1 mã chính thức) hoặc mã đang có trên
+        /// web (<see cref="ReuseWebCode"/>: dùng chung mã đó, việc làm tiếp ngày khác). Vật tư gắn theo mã + ngày.
+        /// </summary>
         public string? TempCode { get; init; }
+
+        public bool ReuseWebCode { get; init; }
+
+        /// <summary>Ngày (7) của dòng mới (gắn vật tư theo mã + ngày).</summary>
+        public DateOnly? Date { get; init; }
     }
 
     private sealed class MaterialAction
@@ -579,6 +619,7 @@ public class WorkReportImportService(
         public required WorkMaterialRequestBase Request { get; init; }
         public int? WorkItemId { get; init; }
         public string? TempItemCode { get; init; }
+        public DateOnly? TempItemDate { get; init; }
     }
 
     private sealed record Evaluation(
@@ -643,9 +684,7 @@ public class WorkReportImportService(
             {
                 Form = form,
                 ItemsById = formItems.ToDictionary(x => x.Id),
-                ItemsByCode = formItems
-                    .GroupBy(x => x.Code.Trim().ToUpperInvariant())
-                    .ToDictionary(g => g.Key, g => g.First()),
+                ItemsByCode = formItems.ToLookup(x => x.Code.Trim().ToUpperInvariant()),
                 Members = await workerOptionService.GetUnitMembersAsync(form.UnitId, cancellationToken),
             };
         }
@@ -698,26 +737,22 @@ public class WorkReportImportService(
         CheckTempCodes(items, lookup);
         itemActions.RemoveAll(x => x.Row.Status == WorkReportImportStatuses.Error);
 
-        // Mã tạm của dòng mới hợp lệ (để vật tư gắn vào)
-        var newCodes = itemActions
-            .Where(x => x.Id is null && x.TempCode is not null)
-            .Select(x => (x.Row.FormId, x.TempCode!))
-            .ToHashSet();
+        // Dòng mới hợp lệ có ghi mã (mã tạm / mã web dùng lại), theo tổ/kíp + mã: ngày + KTV ghi ở dòng (để vật tư gắn vào)
+        var newRowsByCode = itemActions
+            .Where(x => x.Id is null && x.TempCode is not null && x.Date is not null)
+            .GroupBy(x => (x.Row.FormId, Code: x.TempCode!))
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(x => new NewCodeRow(x.Date!.Value, TextNormalizer.TrimToNull(x.Row.Engineers))).ToList());
         var allNewCodes = items
             .Where(x => x.Id is null && TextNormalizer.TrimToNull(x.Code) is not null)
             .Select(x => (x.FormId, x.Code!.Trim().ToUpperInvariant()))
             .ToHashSet();
 
-        // KTV của dòng mới trong file (để kiểm tra KTV ghi ở vật tư gắn mã tạm)
-        var newItemEngineers = items
-            .Where(x => x.Id is null && TextNormalizer.TrimToNull(x.Code) is not null)
-            .GroupBy(x => (x.FormId, Code: x.Code!.Trim().ToUpperInvariant()))
-            .ToDictionary(g => g.Key, g => TextNormalizer.TrimToNull(g.First().Engineers));
-
         var materialActions = new List<MaterialAction>();
         foreach (var row in materialRows)
         {
-            if (EvaluateMaterial(row, lookup, newCodes, allNewCodes, newItemEngineers) is { } action)
+            if (EvaluateMaterial(row, lookup, newRowsByCode, allNewCodes) is { } action)
             {
                 materialActions.Add(action);
             }
@@ -839,17 +874,46 @@ public class WorkReportImportService(
 
         Validate(request, lookup, state, isUnplannedOrPlan: true, errors);
         CheckAbsentWorkers(request, lookup, errors);
+
+        // (4) mã đang có trên web = dùng chung mã đó (việc làm tiếp ngày khác): cùng đầu mục, không trùng ngày
+        var code = TextNormalizer.TrimToNull(row.Code)?.ToUpperInvariant();
+        var reuseWeb = code is not null && state.ItemsByCode.Contains(code);
+        if (reuseWeb && !errors.ContainsKey("code"))
+        {
+            var webRows = state.ItemsByCode[code!].ToList();
+            if (category is not null && webRows.Any(x => x.WorkCategoryId != category.Id))
+            {
+                errors["code"] = [$"Mã {code} đang dùng cho đầu mục {webRows[0].CategoryCode}: dòng dùng chung mã phải cùng đầu mục (3)."];
+            }
+            else if (request.StartDate is { } start
+                     && webRows.FirstOrDefault(x => x.StartDate <= (request.EndDate ?? start) && x.EndDate >= start) is { } clash)
+            {
+                errors["code"] = [$"Mã {code} đã có dòng ngày {clash.StartDate:dd/MM/yyyy} trên web: mỗi mã chỉ 1 dòng mỗi ngày."];
+            }
+            else
+            {
+                request.Code = code;
+            }
+        }
+
         if (errors.Count > 0)
         {
             return Fail(row, errors);
         }
 
         row.Status = WorkReportImportStatuses.New;
+        if (reuseWeb)
+        {
+            row.Warnings.Add($"Dùng chung mã {code} với dòng đã có trên web (việc làm tiếp ngày khác).");
+        }
+
         return new ItemAction
         {
             Row = row,
             Request = request,
-            TempCode = TextNormalizer.TrimToNull(row.Code)?.ToUpperInvariant(),
+            TempCode = code,
+            ReuseWebCode = reuseWeb,
+            Date = request.StartDate,
         };
     }
 
@@ -1026,7 +1090,11 @@ public class WorkReportImportService(
         };
     }
 
-    /// <summary>Mã tạm của dòng mới: không trùng mã web, không trùng nhau trong cùng tổ/kíp.</summary>
+    /// <summary>
+    /// Dòng mới cùng 1 mã trong file (05/12/2026: 1 mã dùng cho nhiều ngày): mã tạm (M1…) hoặc mã web dùng lại.
+    /// Các dòng cùng mã phải cùng đầu mục (3) và khác ngày (7) (mỗi mã mỗi ngày 1 dòng). Trùng với dòng web cùng ngày đã
+    /// báo ở từng dòng (EvaluateNewItem).
+    /// </summary>
     private static void CheckTempCodes(IReadOnlyList<WorkReportImportItemRow> items, Lookup lookup)
     {
         foreach (var group in items
@@ -1034,31 +1102,53 @@ public class WorkReportImportService(
                                  && x.Status != WorkReportImportStatuses.Skipped)
                      .GroupBy(x => (x.FormId, Code: x.Code!.Trim().ToUpperInvariant())))
         {
-            var isWebCode = lookup.Forms.TryGetValue(group.Key.FormId, out var state)
-                            && state.ItemsByCode.ContainsKey(group.Key.Code);
-            if (!isWebCode && group.Count() == 1)
+            var rows = group.ToList();
+            if (rows.Count == 1)
             {
                 continue;
             }
 
-            foreach (var row in group)
+            void Error(WorkReportImportItemRow row, string message)
             {
-                row.Errors["code"] = [isWebCode
-                    ? $"Mã {group.Key.Code} đã tồn tại!"
-                    : $"Mã tạm {group.Key.Code} bị trùng trong tổ/kíp."];
+                row.Errors["code"] = [message];
                 row.Status = WorkReportImportStatuses.Error;
+            }
+
+            if (rows.Select(x => TextNormalizer.ToKey(x.CategoryCode ?? string.Empty)).Distinct().Count() > 1)
+            {
+                foreach (var row in rows)
+                {
+                    Error(row, $"Các dòng cùng mã {group.Key.Code} phải cùng đầu mục (3).");
+                }
+
+                continue;
+            }
+
+            foreach (var sameDay in rows
+                         .Select(x => (Row: x, Ok: WorkReportImportParser.TryParseDateRange(x.Dates, lookup.Week, out var start, out _),
+                             Date: start))
+                         .Where(x => x.Ok)
+                         .GroupBy(x => x.Date)
+                         .Where(g => g.Count() > 1))
+            {
+                foreach (var (row, _, date) in sameDay)
+                {
+                    Error(row, $"Mã {group.Key.Code} có nhiều dòng cùng ngày {date:dd/MM/yyyy}: mỗi mã chỉ 1 dòng mỗi ngày.");
+                }
             }
         }
     }
+
+    /// <summary>1 dòng mới trong file có ghi mã: ngày + KTV ghi ở dòng (để gắn / kiểm tra vật tư).</summary>
+    private sealed record NewCodeRow(DateOnly Date, string? Engineers);
 
     // ----- Vật tư -----
 
     private static MaterialAction? EvaluateMaterial(
         WorkReportImportMaterialRow row,
         Lookup lookup,
-        IReadOnlySet<(int, string)> validNewCodes,
-        IReadOnlySet<(int, string)> allNewCodes,
-        IReadOnlyDictionary<(int FormId, string Code), string?> newItemEngineers)
+        IReadOnlyDictionary<(int FormId, string Code), List<NewCodeRow>> newRowsByCode,
+        IReadOnlySet<(int, string)> allNewCodes)
     {
         ResetResult(row);
         if (!lookup.Forms.TryGetValue(row.FormId, out var state))
@@ -1128,7 +1218,10 @@ public class WorkReportImportService(
             {
                 // Không đổi gì nhưng KTV ghi sai vẫn báo để người dùng sửa
                 var webCode = web.WorkItemCode.Trim().ToUpperInvariant();
-                if (MaterialEngineerError(row, webCode, state, lookup, newItemEngineers) is { } unchangedError)
+                var webItemEngineers = state.ItemsById.TryGetValue(web.WorkItemId, out var webItem)
+                    ? ItemEngineerNames(webItem, state)
+                    : null;
+                if (MaterialEngineerError(row, webCode, webItemEngineers) is { } unchangedError)
                 {
                     row.Errors = new Dictionary<string, string[]> { ["engineers"] = [unchangedError] };
                     row.Status = WorkReportImportStatuses.Error;
@@ -1166,27 +1259,65 @@ public class WorkReportImportService(
         var errors = new Dictionary<string, string[]>();
         WorkMaterialRequestBase request = web is null ? new CreateWorkMaterialRequest() : new UpdateWorkMaterialRequest();
 
-        // Mã công việc → dòng web cùng tổ/kíp hoặc mã tạm của dòng mới trong file
+        // Mã công việc → dòng web cùng tổ/kíp hoặc dòng mới trong file. 1 mã có thể có nhiều dòng (mỗi ngày 1 dòng,
+        // 05/12/2026): chọn dòng theo Ngày sử dụng
         int? workItemId = null;
         string? tempCode = null;
+        DateOnly? tempDate = null;
+        string? itemEngineers = null;
         var code = Value("workItemCode")?.Trim().ToUpperInvariant();
+        DateOnly? usageDay = WorkReportImportParser.TryParseDate(Value("usageDate"), lookup.Week, out var parsedUsage)
+            ? parsedUsage
+            : null;
         if (code is null)
         {
             errors["workItemCode"] = ["Nhập mã công việc cột (4) của sheet công việc."];
         }
-        else if (state.ItemsByCode.TryGetValue(code, out var item))
+        else if (web is not null && !row.ChangedFields.Contains("workItemCode")
+                 && state.ItemsById.TryGetValue(web.WorkItemId, out var currentItem))
         {
-            workItemId = item.Id;
-        }
-        else if (validNewCodes.Contains((row.FormId, code)))
-        {
-            tempCode = code;
+            // Vật tư có sẵn, không đổi mã: giữ dòng đang gắn
+            workItemId = currentItem.Id;
+            itemEngineers = ItemEngineerNames(currentItem, state);
         }
         else
         {
-            errors["workItemCode"] = [allNewCodes.Contains((row.FormId, code))
-                ? $"Dòng công việc {code} trong file có lỗi hoặc bị bỏ qua nên chưa gắn vật tư được."
-                : $"Không có mã công việc {code} trong tổ/kíp này."];
+            var webRows = state.ItemsByCode[code].ToList();
+            var newRows = newRowsByCode.GetValueOrDefault((row.FormId, code)) ?? [];
+            var total = webRows.Count + newRows.Count;
+            if (total == 0)
+            {
+                errors["workItemCode"] = [allNewCodes.Contains((row.FormId, code))
+                    ? $"Dòng công việc {code} trong file có lỗi hoặc bị bỏ qua nên chưa gắn vật tư được."
+                    : $"Không có mã công việc {code} trong tổ/kíp này."];
+            }
+            else
+            {
+                var matchedWeb = total == 1 ? webRows : webRows.Where(x => usageDay is { } d && x.StartDate <= d && x.EndDate >= d).ToList();
+                var matchedNew = total == 1 ? newRows : newRows.Where(x => usageDay == x.Date).ToList();
+                if (matchedWeb.Count + matchedNew.Count == 1)
+                {
+                    if (matchedWeb.Count == 1)
+                    {
+                        workItemId = matchedWeb[0].Id;
+                        itemEngineers = ItemEngineerNames(matchedWeb[0], state);
+                    }
+                    else
+                    {
+                        tempCode = code;
+                        tempDate = matchedNew[0].Date;
+                        itemEngineers = matchedNew[0].Engineers ?? lookup.CurrentEngineer?.FullName ?? state.Form.EngineerNames;
+                    }
+                }
+                else
+                {
+                    var days = string.Join(", ", webRows.Select(x => x.StartDate).Concat(newRows.Select(x => x.Date))
+                        .Distinct().OrderBy(x => x).Select(x => x.ToString("dd/MM")));
+                    errors["usageDate"] = [usageDay is null
+                        ? $"Mã {code} có {total} dòng (ngày {days}): ghi Ngày sử dụng trùng ngày của dòng cần gắn vật tư."
+                        : $"Mã {code} không có dòng ngày {usageDay:dd/MM/yyyy} (các ngày: {days})."];
+                }
+            }
         }
 
         request.WorkItemId = workItemId ?? 1;
@@ -1228,7 +1359,7 @@ public class WorkReportImportService(
             }
         }
 
-        if (MaterialEngineerError(row, code, state, lookup, newItemEngineers) is { } engineerError)
+        if (MaterialEngineerError(row, code, itemEngineers) is { } engineerError)
         {
             errors["engineers"] = [engineerError];
         }
@@ -1265,6 +1396,7 @@ public class WorkReportImportService(
             Request = request,
             WorkItemId = workItemId,
             TempItemCode = tempCode,
+            TempItemDate = tempDate,
         };
     }
 
@@ -1274,30 +1406,10 @@ public class WorkReportImportService(
     /// (KTV ghi ở dòng đó, trống = người nhập). Sai tên → lỗi, chặn lưu tới khi sửa. Ô trống / mã CV không tìm được: không
     /// kiểm tra (mã CV đã báo lỗi riêng).
     /// </summary>
-    private static string? MaterialEngineerError(
-        WorkReportImportMaterialRow row,
-        string? code,
-        FormState state,
-        Lookup lookup,
-        IReadOnlyDictionary<(int FormId, string Code), string?> newItemEngineers)
+    /// <param name="expected">KTV của dòng công việc vật tư gắn vào (null = chưa xác định dòng: không kiểm tra).</param>
+    private static string? MaterialEngineerError(WorkReportImportMaterialRow row, string? code, string? expected)
     {
-        if (TextNormalizer.TrimToNull(row.Engineers) is not { } text || code is null)
-        {
-            return null;
-        }
-
-        string? expected;
-        if (state.ItemsByCode.TryGetValue(code, out var item))
-        {
-            expected = item.Engineers.Count > 0
-                ? string.Join(", ", item.Engineers.Select(x => x.FullName))
-                : state.Form.EngineerNames;
-        }
-        else if (newItemEngineers.TryGetValue((row.FormId, code), out var engineers))
-        {
-            expected = engineers ?? lookup.CurrentEngineer?.FullName ?? state.Form.EngineerNames;
-        }
-        else
+        if (TextNormalizer.TrimToNull(row.Engineers) is not { } text || code is null || expected is null)
         {
             return null;
         }
@@ -1308,6 +1420,10 @@ public class WorkReportImportService(
             ? null
             : $"{string.Join(", ", wrong)} không có mã công việc này. Vui lòng chọn lại.";
     }
+
+    /// <summary>KTV của dòng web (dòng cũ chưa lưu KTV: KTV của tổ/kíp).</summary>
+    private static string? ItemEngineerNames(WorkItemDtoBase item, FormState state) =>
+        item.Engineers.Count > 0 ? string.Join(", ", item.Engineers.Select(x => x.FullName)) : state.Form.EngineerNames;
 
     // ===== Hỗ trợ =====
 

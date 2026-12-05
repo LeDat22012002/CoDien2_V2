@@ -170,6 +170,16 @@ export const WORK_REPORT_QUERY_KEYS = {
     ["workReports", "materialOptions", "byCode", code] as const,
 };
 
+/**
+ * Dữ liệu tuần (lưới, Tổng hợp, Vật tư, Nhân sự, Hôm nay): coi là mới trong 30 giây → mở lại tab / đổi qua lại không
+ * gọi API lại liên tục. Tự tải lại định kỳ + khi quay lại tab trình duyệt do useWorkReportAutoRefresh lo
+ * (thay realtime), nên tắt tự tải khi focus cửa sổ để không gọi 2 lần. Lưu / xóa vẫn làm mới ngay (invalidate).
+ */
+const DATA_QUERY_OPTIONS = {
+  staleTime: 30_000,
+  refetchOnWindowFocus: false,
+} as const;
+
 const useInvalidate = (queryKey: readonly unknown[]) => {
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey });
@@ -186,6 +196,7 @@ export const usePublicDailyWork = (phase: WorkReportPhase, date: string) =>
         ? publicWorkReportsApi.getDailyReport(date)
         : publicWorkReportsApi.getDailyPlan(date),
     placeholderData: keepPreviousData,
+    ...DATA_QUERY_OPTIONS,
   });
 
 /** Phân tích kế hoạch – thực hiện tuần weekId (trống = tuần đang báo cáo). */
@@ -452,6 +463,7 @@ export const useWorkGrid = (filter: WorkReportFilter | undefined) => {
       ),
     enabled: filter !== undefined,
     placeholderData: keepPreviousData,
+    ...DATA_QUERY_OPTIONS,
   });
 };
 
@@ -465,6 +477,7 @@ export const useWorkReportSummary = (filter: WorkReportFilter | undefined) => {
       ),
     enabled: filter !== undefined,
     placeholderData: keepPreviousData,
+    ...DATA_QUERY_OPTIONS,
   });
 };
 
@@ -481,6 +494,7 @@ export const useWorkReportAttendance = (
       ),
     enabled: filter !== undefined,
     placeholderData: keepPreviousData,
+    ...DATA_QUERY_OPTIONS,
   });
 };
 
@@ -494,6 +508,7 @@ export const useWorkshopMaterials = (filter: WorkReportFilter | undefined) => {
         : getWorkshopMaterials)(filter as WorkReportFilter),
     enabled: filter !== undefined,
     placeholderData: keepPreviousData,
+    ...DATA_QUERY_OPTIONS,
   });
 };
 
@@ -513,6 +528,7 @@ export const useFormMaterials = (
         phase,
       ),
     enabled: formId !== undefined,
+    ...DATA_QUERY_OPTIONS,
   });
 };
 

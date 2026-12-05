@@ -83,6 +83,19 @@ public class WeeklyFormRepository(AppDbContext dbContext) : IWeeklyFormRepositor
         return counter.LastSeq;
     }
 
+    public async Task LockCodesAsync(int formId, string phase, CancellationToken cancellationToken)
+    {
+        var resource = $"WorkItemCode:{formId}:{phase}";
+        // Chờ tối đa 15 giây; không lấy được khóa thì báo lỗi (không lưu khi chưa khóa)
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+             DECLARE @result int;
+             EXEC @result = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 15000;
+             IF @result < 0 THROW 50001, N'Hệ thống đang bận lưu mã công việc của tổ/kíp này, vui lòng thử lại.', 1;
+             """,
+            cancellationToken);
+    }
+
     public Task<WeeklyForm?> FindByIdAsync(int id, CancellationToken cancellationToken) =>
         Forms.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
 

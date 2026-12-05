@@ -10,6 +10,7 @@ public static class WorkItemRequestValidator
 {
     public const int DescriptionMaxLength = 1000;
     public const int EquipmentCodeMaxLength = 50;
+    public const int CodeMaxLength = 50;
     public const int EquipmentNameMaxLength = 255;
     public const int WorkerNameMaxLength = 100;
     public const int MaxWorkers = 50;
@@ -178,6 +179,11 @@ public static class WorkItemRequestValidator
         {
             // 01/12/2026: mỗi dòng chỉ 1 ngày (dòng cũ nhiều ngày giữ nguyên tới khi sửa)
             errors["endDate"] = ["Thời gian thực hiện chỉ chọn 1 ngày (việc nhiều ngày thì mỗi ngày 1 dòng)."];
+        }
+
+        if (request.Code?.Length > CodeMaxLength)
+        {
+            errors["code"] = [$"Mã công việc tối đa {CodeMaxLength} ký tự."];
         }
 
         if (request.EquipmentCode?.Length > EquipmentCodeMaxLength)

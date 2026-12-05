@@ -117,6 +117,8 @@ export interface EditingState {
 
 /** Giá trị ô khi sửa 1 dòng (trường của giai đoạn nào thì bảng đó dùng). */
 export interface RowFormValues {
+  /** (4) Mã công việc: trống = tự sinh; dán mã đang có = dùng chung mã (việc làm tiếp ngày khác). */
+  code?: string;
   equipmentCode?: string;
   description: string;
   /** [ngày bắt đầu, ngày kết thúc]. */
@@ -168,6 +170,7 @@ export const toCommonFormValues = (
   item: WorkItemBase,
   form: WeeklyFormBase,
 ): RowFormValues => ({
+  code: item.code,
   equipmentCode: item.equipmentCode ?? undefined,
   description: item.description,
   dates: [dayjs(item.startDate), dayjs(item.endDate)],
@@ -199,6 +202,8 @@ export const toCommonRequest = (
   const isWholeUnit = values.workers.some(isWholeValue);
   return {
     workCategoryId,
+    // Trống = tự sinh (thêm) / giữ mã (sửa)
+    code: values.code?.trim() || null,
     equipmentCode: values.equipmentCode?.trim() || null,
     description: values.description.trim(),
     startDate: toIsoDate(values.dates?.[0]) ?? null,
@@ -272,6 +277,12 @@ export const commonConflictFields = (
   /** Tổ "Cả tổ" của dòng đang sửa (để hiện tên tổ bên bản đang sửa). */
   knownGroups: OrgUnitOption[] = [],
 ): ConflictField[] => [
+  {
+    label: "Mã công việc",
+    // Trống khi sửa = giữ mã hiện tại
+    mine: mine.code?.trim().toUpperCase() || latest.code.toUpperCase(),
+    latest: latest.code.toUpperCase(),
+  },
   {
     label: "KTV phụ trách",
     mine: (mine.engineerIds ?? [])
@@ -768,7 +779,27 @@ export const commonLeadingColumns = <TRow,>(
       width: 150,
       align: "center",
       fixed: "left",
-      render: (_, row) => (ctx.isHeaderRow(row) ? null : ctx.renderCode(row)),
+      // 05/12/2026: để trống = tự sinh; dán mã của dòng đã có = dùng chung mã (việc làm tiếp ngày khác).
+      // Dòng báo cáo lấy từ kế hoạch: mã theo kế hoạch (chỉ xem)
+      render: (_, row) =>
+        cell(
+          row,
+          <Form.Item
+            name="code"
+            className="mb-0"
+            rules={[{ max: 50, message: "Tối đa 50 ký tự" }]}
+          >
+            <Input
+              aria-label="Mã công việc"
+              placeholder="Tự sinh"
+              title="Để trống: hệ thống tự cấp mã. Việc làm tiếp ngày khác: dán mã của dòng đã có (cùng đầu mục, mỗi mã mỗi ngày 1 dòng)."
+              allowClear
+              className="font-mono"
+              onPressEnter={ctx.onSave}
+            />
+          </Form.Item>,
+          () => ctx.renderCode(row),
+        ),
     }),
     leaf({
       title: headerTitle("Equipment", 5),

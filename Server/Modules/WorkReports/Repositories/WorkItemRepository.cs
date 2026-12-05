@@ -50,6 +50,13 @@ public abstract class WorkItemRepository<TItem, TWorker>(AppDbContext dbContext)
     public async Task<int> GetMaxSortOrderAsync(int formId, CancellationToken cancellationToken) =>
         await Items.Where(x => x.WeeklyFormId == formId).MaxAsync(x => (int?)x.SortOrder, cancellationToken) ?? 0;
 
+    public async Task<IReadOnlyList<WorkItemCodeUsage>> GetCodeUsagesAsync(
+        int formId, string code, CancellationToken cancellationToken) =>
+        await Items.AsNoTracking()
+            .Where(x => x.WeeklyFormId == formId && x.Code == code)
+            .Select(x => new WorkItemCodeUsage(x.Id, x.Code, x.WorkCategoryId, x.StartDate, x.EndDate, x.CodeSeq))
+            .ToListAsync(cancellationToken);
+
     public void Add(TItem item) => Items.Add(item);
 
     /// <summary>

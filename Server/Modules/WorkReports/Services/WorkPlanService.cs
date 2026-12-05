@@ -109,9 +109,10 @@ public class WorkPlanService(
 
         await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            var seq = await formRepository.NextCodeSeqAsync(formId, Phase, category.Id, ct);
-            item.CodeSeq = seq;
-            item.Code = WeeklyFormRules.BuildCode(context.Form.CodePrefix, category.CodeSuffix, seq);
+            // (4) trống = tự sinh; mã đang có = dùng chung mã (việc làm tiếp ngày khác)
+            (item.Code, item.CodeSeq) = await support.ResolveCodeAsync(
+                itemRepository, context.Form, Phase, category, null, null, 0, false, request.Code,
+                item.StartDate, item.EndDate, ct);
             itemRepository.Add(item);
         }, cancellationToken);
 
@@ -156,24 +157,18 @@ public class WorkPlanService(
         item.FiveS = request.FiveS;
         item.SortOrder = request.SortOrder ?? item.SortOrder;
         itemRepository.PrepareConcurrentUpdate(item, clientRowVersion);
+        var category = newCategory ?? await support.GetCategoryAsync(item.WorkCategoryId, cancellationToken);
 
         try
         {
-            if (newCategory is null)
+            // Mã (4): giữ / dùng chung mã đang có; đổi đầu mục → cấp mã mới theo đầu mục mới (số cũ không dùng lại)
+            await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-            }
-            else
-            {
-                // Đổi đầu mục → cấp mã mới theo đầu mục mới (số cũ không dùng lại)
-                await unitOfWork.ExecuteInTransactionAsync(async ct =>
-                {
-                    var seq = await formRepository.NextCodeSeqAsync(item.WeeklyFormId, Phase, newCategory.Id, ct);
-                    item.WorkCategoryId = newCategory.Id;
-                    item.CodeSeq = seq;
-                    item.Code = WeeklyFormRules.BuildCode(context.Form.CodePrefix, newCategory.CodeSuffix, seq);
-                }, cancellationToken);
-            }
+                (item.Code, item.CodeSeq) = await support.ResolveCodeAsync(
+                    itemRepository, context.Form, Phase, category, item.Id, item.Code, item.CodeSeq,
+                    newCategory is not null, request.Code, item.StartDate, item.EndDate, ct);
+                item.WorkCategoryId = category.Id;
+            }, cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
