@@ -323,12 +323,51 @@ public class WeeklyFormService(
                 .ToLookup(x => x.WorkReportUnitId)
             : null;
 
-        var rows = contexts.Select(context =>
+        var built = contexts.Select(context =>
         {
-            var formEntries = entriesByForm[context.Form.Id].ToList();
+            var allEntries = entriesByForm[context.Form.Id].ToList();
+            // 06/12/2026 (Server/Docs/HUONG_DAN_CHU_NHAT_HC.md): tổ HC tách dòng Chủ nhật (CN → CN) ra bảng phụ; bảng chính
+            // chỉ T2 → T7. Kíp: Chủ nhật là ca bình thường, không tách.
+            var isHc = !WorkAttendanceCalculator.IsShift(context.Form.LaborType);
+            var formEntries = isHc
+                ? allEntries.Where(x => !WorkAttendanceCalculator.IsSundayOnly(x.Start, x.End)).ToList()
+                : allEntries;
+            var sundayEntries = isHc
+                ? allEntries.Where(x => WorkAttendanceCalculator.IsSundayOnly(x.Start, x.End)).ToList()
+                : [];
+            var sundayMinutes = sundayEntries.Sum(x => x.Minutes);
+            var hcDaily = Math.Round(
+                WorkAttendanceCalculator.DailyCapacity(context.Form.CapacityMinutes, context.Form.LaborType), 2);
+            decimal? sundayManpower = isHc && sundayMinutes > 0 && hcDaily > 0
+                ? Math.Round(sundayMinutes / hcDaily, 2)
+                : null;
             var total = formEntries.Sum(x => x.Minutes);
             var capacity = SummaryCapacity.Of(context.Form, week, request, formEntries);
-            return new WorkReportSummaryRowDto
+            var sundayRow = sundayManpower is { } sundayValue
+                ? new WorkReportSummaryRowDto
+                {
+                    FormId = context.Form.Id,
+                    UnitId = context.Form.WorkReportUnitId,
+                    OrderLabel = WeeklyFormRules.ToRoman(context.OrderNo),
+                    UnitName = context.Form.UnitName,
+                    LaborType = context.Form.LaborType,
+                    EngineerNames = context.Form.EngineerNames,
+                    MaterialCodeCount = CountMaterialCodes(materialsByForm[context.Form.Id].Where(x => x.IsSunday)),
+                    MinutesByCategory = columns.ToDictionary(
+                        c => c.Id,
+                        c => sundayEntries.Where(x => x.CategoryId == c.Id).Sum(x => x.Minutes)),
+                    TotalMinutes = sundayMinutes,
+                    CapacityMinutes = hcDaily,
+                    DailyCapacityMinutes = hcDaily,
+                    CapacityDays = 1,
+                    Manpower = sundayValue,
+                    SundayMinutes = sundayMinutes,
+                    SundayManpower = sundayValue,
+                    ItemCount = sundayEntries.Count,
+                    Status = context.State.Status,
+                }
+                : null;
+            var mainRow = new WorkReportSummaryRowDto
             {
                 FormId = context.Form.Id,
                 UnitId = context.Form.WorkReportUnitId,
@@ -345,17 +384,25 @@ public class WeeklyFormService(
                 DailyCapacityMinutes = capacity.DailyMinutes,
                 CapacityDays = capacity.Days,
                 Manpower = capacity.Minutes > 0 ? Math.Round(total / capacity.Minutes, 2) : 0,
-                ItemCount = formEntries.Count,
+                SundayMinutes = sundayMinutes,
+                SundayManpower = sundayManpower,
+                // Số dòng: cả tuần (gồm dòng Chủ nhật)
+                ItemCount = allEntries.Count,
                 Status = context.State.Status,
                 Attendance = absencesByUnit is null
                     ? null
                     : WorkAttendanceCalculator.ForUnit(
                         context.Form, rangeFrom, rangeTo, absencesByUnit[context.Form.WorkReportUnitId].ToList(),
-                        formEntries.Select(x => new AttendanceWork(x.Start, x.End, x.Minutes)),
+                        // Mọi dòng (ô ngày Chủ nhật vẫn hiện phút); quy đổi khoảng lấy từ bảng chính (không gồm Chủ nhật)
+                        allEntries.Select(x => new AttendanceWork(x.Start, x.End, x.Minutes)),
                         !request.HasDateFilter,
                         capacity.Minutes > 0 ? Math.Round(total / capacity.Minutes, 2) : 0),
             };
+            return (Main: mainRow, Sunday: sundayRow);
         }).ToList();
+        var rows = built.Select(x => x.Main).ToList();
+        var sundayRows = built.Where(x => x.Sunday is not null).Select(x => x.Sunday!).ToList();
+        var sundayFormIds = sundayRows.Select(x => x.FormId).ToHashSet();
 
         var tree = await orgTreeProvider.GetAsync(cancellationToken);
         var workshopName = tree.GetName(request.WorkshopId);
@@ -377,6 +424,8 @@ public class WeeklyFormService(
                 TotalMinutes = rows.Sum(x => x.TotalMinutes),
                 CapacityMinutes = rows.Sum(x => x.CapacityMinutes),
                 Manpower = rows.Sum(x => x.Manpower),
+                SundayMinutes = rows.Sum(x => x.SundayMinutes),
+                SundayManpower = sundayRows.Count > 0 ? sundayRows.Sum(x => x.SundayManpower ?? 0) : null,
                 ItemCount = rows.Sum(x => x.ItemCount),
                 Attendance = isReport
                     ? WorkAttendanceCalculator.Total(
@@ -384,6 +433,23 @@ public class WeeklyFormService(
                         rows.Sum(x => x.Manpower))
                     : null,
             },
+            SundayRows = sundayRows,
+            SundayTotal = sundayRows.Count == 0
+                ? null
+                : new WorkReportSummaryRowDto
+                {
+                    UnitName = "Tổng cộng",
+                    MaterialCodeCount = CountMaterialCodes(
+                        materials.Where(x => x.IsSunday && sundayFormIds.Contains(x.FormId))),
+                    MinutesByCategory = columns.ToDictionary(
+                        c => c.Id, c => sundayRows.Sum(r => r.MinutesByCategory[c.Id])),
+                    TotalMinutes = sundayRows.Sum(x => x.TotalMinutes),
+                    CapacityMinutes = sundayRows.Sum(x => x.CapacityMinutes),
+                    Manpower = sundayRows.Sum(x => x.Manpower),
+                    SundayMinutes = sundayRows.Sum(x => x.SundayMinutes),
+                    SundayManpower = sundayRows.Sum(x => x.SundayManpower ?? 0),
+                    ItemCount = sundayRows.Sum(x => x.ItemCount),
+                },
         };
     }
 
@@ -646,8 +712,9 @@ public class WeeklyFormService(
 /// Giờ công hiệu dụng của 1 tổ/kíp ở Tổng hợp (30/11/2026; kíp đổi 04/12/2026 theo Server/Docs/HUONG_DAN_GIO_CONG_KIP.md).
 /// Không lọc ngày: cả tuần (chụp trong form: HC 2.700, KIP 2.467,44).
 /// Lọc ngày (cắt theo tuần):
-/// - HC làm thứ 2 → thứ 7: công ngày = tuần ÷ 6 (2.700 ÷ 6 = 450 = 7,5 × 60) × số ngày trong khoảng, bỏ Chủ nhật
-///   (chỉ chọn Chủ nhật = 1 ngày để vẫn quy đổi được việc làm Chủ nhật). Lọc trọn tuần ra lại đúng 2.700.
+/// - HC làm thứ 2 → thứ 7: công ngày = tuần ÷ 6 (2.700 ÷ 6 = 450 = 7,5 × 60) × số ngày T2 → T7 trong khoảng. Lọc trọn
+///   tuần ra lại đúng 2.700. Khoảng chỉ có Chủ nhật = 0 ngày (06/12/2026: Chủ nhật tổ HC tính riêng ở cột Nhân lực CN,
+///   entries không gồm dòng Chủ nhật).
 /// - KIP làm 12 giờ nghỉ 24 giờ: công 1 ca 600 phút × số <b>ngày có việc</b> trong khoảng (ngày có dòng phút &gt; 0 phủ;
 ///   ngày nghỉ ca không tính). 0 ngày có việc → 0 (quy đổi 0). Lọc đủ 7 ngày không ra lại 2.467,44: khi đó quy đổi là số
 ///   người bình quân mỗi ca.
@@ -677,13 +744,12 @@ public readonly record struct SummaryCapacity(decimal Minutes, decimal? DailyMin
         var days = 0;
         for (var day = from; day <= to; day = day.AddDays(1))
         {
-            if (isShift || day.DayOfWeek != DayOfWeek.Sunday)
+            if (day.DayOfWeek != DayOfWeek.Sunday)
             {
                 days++;
             }
         }
 
-        days = Math.Max(days, 1);
         var daily = WorkAttendanceCalculator.DailyCapacity(form.CapacityMinutes, form.LaborType);
         return new SummaryCapacity(Math.Round(daily * days, 2), Math.Round(daily, 2), days);
     }

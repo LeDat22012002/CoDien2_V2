@@ -18,12 +18,17 @@ import {
   Typography,
 } from "antd";
 import type { Dayjs } from "dayjs";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import dayjs from "@/shared/utils/dayjs";
 import { useSearchParams } from "react-router";
 import { ErrorState } from "@/shared/components/ErrorState";
 import { ExportExcelButton } from "@/modules/workReports/components/ExportExcelButton";
 import { ImportExcelButton } from "@/modules/workReports/components/ImportExcelButton";
+import {
+  WorkReportGuideButton,
+  WorkReportGuideProvider,
+} from "@/modules/workReports/components/guide/WorkReportGuide";
+import { GUIDE_TARGET } from "@/modules/workReports/constants/workReportGuides";
 import { ExportGridImageButton } from "@/modules/workReports/components/ExportGridImageButton";
 import { ExportMaterialImageButton } from "@/modules/workReports/components/ExportMaterialImageButton";
 
@@ -52,6 +57,20 @@ import type {
 import { PasteExcelButton } from "./import/PasteExcelButton";
 
 type TabKey = "grid" | "summary" | "materials" | "attendance" | "units";
+
+/**
+ * Chống giật khi đổi tab (06/12/2026): tab đã mở vẫn gắn trên trang (không destroyOnHidden), nên mỗi lần trang vẽ lại
+ * (đổi tab, trạng thái đang tải…) các bảng ẩn cũng vẽ lại — xưởng ~1.000 dòng thì rất chậm. Bọc memo + truyền props ổn
+ * định (filter, lọc tổ, lọc ngày ghi nhớ bằng useMemo; data React Query giữ nguyên tham chiếu khi không đổi) → bảng chỉ
+ * vẽ lại khi dữ liệu / bộ lọc của nó thật sự đổi. Không đổi giao diện.
+ */
+const MemoWorkGridView = memo(WorkGridView);
+const MemoWorkSummaryTable = memo(WorkSummaryTable);
+const MemoWorkshopMaterialTable = memo(WorkshopMaterialTable);
+const MemoAttendanceSheet = memo(AttendanceSheet);
+
+/** Không lọc tổ/kíp: mảng rỗng dùng chung (tham chiếu ổn định cho memo). */
+const NO_UNIT_IDS: number[] = [];
 
 /**
  * Dữ liệu tự tải lại (thay realtime) theo tab đang xem: tab ẩn không tải. Tiền tố key (không kèm filter) để khớp
@@ -189,7 +208,9 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     unitIds: number[];
   }>({ unitIds: [] });
   const unitFilter =
-    unitFilterState.workshopId === workshopId ? unitFilterState.unitIds : [];
+    unitFilterState.workshopId === workshopId
+      ? unitFilterState.unitIds
+      : NO_UNIT_IDS;
 
   // Lọc theo cột (7) Thời gian thực hiện (tab Bảng công việc): giữ dòng có khoảng ngày giao với khoảng lọc.
   // Gắn với tuần đang xem: đổi tuần thì bỏ lọc.
@@ -221,6 +242,14 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     weeks[weekIndex] ?? (workingWeek?.id === weekId ? workingWeek : undefined);
   const dateRange =
     dateFilterState.weekId === weekId ? dateFilterState.range : null;
+  // Chuỗi YYYY-MM-DD của khoảng lọc, ghi nhớ để các bảng (memo) không vẽ lại khi trang vẽ lại
+  const dateRangeText = useMemo<[string, string] | undefined>(
+    () =>
+      dateRange
+        ? [dateRange[0].format("YYYY-MM-DD"), dateRange[1].format("YYYY-MM-DD")]
+        : undefined,
+    [dateRange],
+  );
 
   const canManageUnits =
     mode === "manage" &&
@@ -235,11 +264,33 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
       ? tabParam
       : "grid";
 
-  // Thay realtime: tự tải lại dữ liệu của tab đang xem mỗi 1 phút (khi tab trình duyệt đang hiện) + khi quay lại tab
+  // Thay realtime: tự tải lại dữ liệu của tab đang xem mỗi 1 giờ (khi tab trình duyệt đang hiện) + khi quay lại tab
   const refreshData = useWorkReportAutoRefresh(AUTO_REFRESH_KEYS[tab]);
 
-  const filter: WorkReportFilter | undefined =
-    workshopId && weekId ? { workshopId, weekId, phase } : undefined;
+  const filter = useMemo<WorkReportFilter | undefined>(
+    () => (workshopId && weekId ? { workshopId, weekId, phase } : undefined),
+    [workshopId, weekId, phase],
+  );
+  // Bộ lọc của tab Tổng hợp / Nhân sự: ghi nhớ (memo) như trên
+  const summaryFilter = useMemo<WorkReportFilter | undefined>(
+    () =>
+      filter && {
+        ...filter,
+        unitIds: unitFilter.length ? unitFilter : undefined,
+        fromDate: dateRangeText?.[0],
+        toDate: dateRangeText?.[1],
+      },
+    [filter, unitFilter, dateRangeText],
+  );
+  const attendanceFilter = useMemo(
+    () =>
+      filter && {
+        workshopId: filter.workshopId,
+        weekId: filter.weekId,
+        unitIds: unitFilter.length ? unitFilter : undefined,
+      },
+    [filter, unitFilter],
+  );
   // Lưới cũng dùng ở tab Vật tư (tổ/kíp cho nút Dán từ Excel, ảnh vật tư). Luôn bật (không tắt theo tab) để
   // quay lại Bảng công việc không phải chờ tải; tab đã mở được giữ nguyên (không destroyOnHidden) nên không vẽ lại.
   const gridQuery = useWorkGrid(filter);
@@ -329,9 +380,18 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((unit) => ({ value: unit.unitId, label: unit.displayName }));
 
+  // Nút Dán từ Excel đang hiện (tab Bảng công việc / Vật tư, có tổ/kíp thêm / sửa được): bật bài hướng dẫn Dán
+  const canPaste =
+    mode !== "factory" &&
+    (tab === "grid" || tab === "materials") &&
+    !!gridQuery.data?.forms.some((form) => form.canCreate || form.canUpdate);
+
   // Tiêu đề + bộ chọn trong 1 khung, tự xuống dòng khi hẹp; hạn nộp nối cuối hàng
   const toolbar = (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-bg-container px-3 py-2 md:px-4">
+    <div
+      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-bg-container px-3 py-2 md:px-4"
+      data-tour={GUIDE_TARGET.toolbar}
+    >
       <Typography.Title level={4} className="mb-0 basis-full sm:basis-auto">
         {text.title}
       </Typography.Title>
@@ -455,6 +515,19 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
             }
           />
         )}
+      {/* Hướng dẫn từng bước (06/12/2026): hiện bài theo quyền (Nhập Excel: cần work-reports.import) */}
+      {mode !== "factory" && (
+        <WorkReportGuideButton
+          available={{
+            "import-excel": !!(
+              scopeQuery.data?.canImport &&
+              workshopId &&
+              weekId
+            ),
+            "paste-excel": canPaste,
+          }}
+        />
+      )}
       {selectedWeek && (
         <Typography.Text type="secondary">
           Hạn {phase === "REPORT" ? "báo cáo" : "kế hoạch"} tuần{" "}
@@ -574,25 +647,14 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     }
     if (!gridQuery.data) return <Skeleton active paragraph={{ rows: 10 }} />;
     return (
-      <WorkGridView
+      <MemoWorkGridView
         grid={gridQuery.data}
         unitFilter={unitFilter}
-        dateRange={
-          dateRange
-            ? [
-                dateRange[0].format("YYYY-MM-DD"),
-                dateRange[1].format("YYYY-MM-DD"),
-              ]
-            : undefined
-        }
+        dateRange={dateRangeText}
         layout={gridLayout}
       />
     );
   };
-
-  const dateRangeText: [string, string] | undefined = dateRange
-    ? [dateRange[0].format("YYYY-MM-DD"), dateRange[1].format("YYYY-MM-DD")]
-    : undefined;
 
   // Xuất ảnh PNG bảng công việc / vật tư: theo đúng lọc tổ/kíp và ngày đang chọn, không có cột Thao tác
   const exportImageButton =
@@ -649,85 +711,76 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
     ) : undefined;
 
   return (
-    <div className={`flex flex-col gap-2 md:gap-3 ${MODE_HEIGHT_CLASS[mode]}`}>
-      {toolbar}
-      <div className="flex min-h-0 flex-1 flex-col rounded-md bg-bg-container px-3 pb-2 md:px-4 md:pb-3">
-        <Tabs
-          activeKey={tab}
-          onChange={(key) =>
-            updateParams({ tab: key === "grid" ? undefined : key })
-          }
-          tabBarExtraContent={tabBarExtra}
-          className={TABS_FILL_CLASS}
-          items={[
-            { key: "grid", label: "Bảng công việc", children: renderGrid() },
-            {
-              key: "summary",
-              label: "Tổng hợp",
-              children: filter ? (
-                <WorkSummaryTable
-                  filter={{
-                    ...filter,
-                    unitIds: unitFilter.length ? unitFilter : undefined,
-                    fromDate: dateRange?.[0].format("YYYY-MM-DD"),
-                    toDate: dateRange?.[1].format("YYYY-MM-DD"),
-                  }}
-                />
-              ) : (
-                <Skeleton active />
-              ),
-            },
-            {
-              key: "materials",
-              label: "Vật tư ",
-              children: filter ? (
-                <WorkshopMaterialTable
-                  filter={filter}
-                  unitFilter={unitFilter}
-                  dateRange={dateRangeText}
-                />
-              ) : (
-                <Skeleton active />
-              ),
-            },
-            // Nhân sự tổ: tick vắng, có mặt so với nhân lực quy đổi (chỉ Báo cáo tuần; trang công khai chỉ xem)
-            ...(phase === "REPORT"
-              ? [
-                  {
-                    key: "attendance",
-                    label: "Nhân sự",
-                    children: filter ? (
-                      <AttendanceSheet
-                        filter={{
-                          workshopId: filter.workshopId,
-                          weekId: filter.weekId,
-                          unitIds: unitFilter.length ? unitFilter : undefined,
-                        }}
-                      />
-                    ) : (
-                      <Skeleton active />
-                    ),
-                  },
-                ]
-              : []),
-            ...(canManageUnits
-              ? [
-                  {
-                    key: "units",
-                    label: "Đơn vị & kỹ sư",
-                    children: (
-                      <UnitManagementPanel
-                        workshopId={workshop.workshopId}
-                        isManager={workshop.isManager}
-                        weekId={filter?.weekId}
-                      />
-                    ),
-                  },
-                ]
-              : []),
-          ]}
-        />
+    <WorkReportGuideProvider>
+      <div
+        className={`flex flex-col gap-2 md:gap-3 ${MODE_HEIGHT_CLASS[mode]}`}
+      >
+        {toolbar}
+        <div className="flex min-h-0 flex-1 flex-col rounded-md bg-bg-container px-3 pb-2 md:px-4 md:pb-3">
+          <Tabs
+            activeKey={tab}
+            onChange={(key) =>
+              updateParams({ tab: key === "grid" ? undefined : key })
+            }
+            tabBarExtraContent={tabBarExtra}
+            className={TABS_FILL_CLASS}
+            items={[
+              { key: "grid", label: "Bảng công việc", children: renderGrid() },
+              {
+                key: "summary",
+                label: "Tổng hợp",
+                children: summaryFilter ? (
+                  <MemoWorkSummaryTable filter={summaryFilter} />
+                ) : (
+                  <Skeleton active />
+                ),
+              },
+              {
+                key: "materials",
+                label: "Vật tư ",
+                children: filter ? (
+                  <MemoWorkshopMaterialTable
+                    filter={filter}
+                    unitFilter={unitFilter}
+                    dateRange={dateRangeText}
+                  />
+                ) : (
+                  <Skeleton active />
+                ),
+              },
+              // Nhân sự tổ: tick vắng, có mặt so với nhân lực quy đổi (chỉ Báo cáo tuần; trang công khai chỉ xem)
+              ...(phase === "REPORT"
+                ? [
+                    {
+                      key: "attendance",
+                      label: "Nhân sự",
+                      children: attendanceFilter ? (
+                        <MemoAttendanceSheet filter={attendanceFilter} />
+                      ) : (
+                        <Skeleton active />
+                      ),
+                    },
+                  ]
+                : []),
+              ...(canManageUnits
+                ? [
+                    {
+                      key: "units",
+                      label: "Đơn vị & kỹ sư",
+                      children: (
+                        <UnitManagementPanel
+                          workshopId={workshop.workshopId}
+                          isManager={workshop.isManager}
+                          weekId={filter?.weekId}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </div>
       </div>
-    </div>
+    </WorkReportGuideProvider>
   );
 };

@@ -329,7 +329,7 @@ const UnitAttendanceTable = ({
           }
         >
           <span
-            className={`rounded px-1.5 py-0.5 ${day.minutes > 0 ? "cursor-help" : ""}`}
+            className={`rounded px-1.5 py-0.5 ${day.minutes > 0 ? "" : ""}`}
             style={overloadStyle(day)}
           >
             {day.minutes > 0 ? formatNumber(day.manpower, 2) : "—"}
@@ -477,9 +477,7 @@ const AttendanceOverview = ({
             </div>
           }
         >
-          <span className="cursor-help font-semibold">
-            {unit.attendance.absenceCount}
-          </span>
+          <span className=" font-semibold">{unit.attendance.absenceCount}</span>
         </Tooltip>
       ),
     },

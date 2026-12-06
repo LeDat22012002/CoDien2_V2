@@ -18,11 +18,14 @@ import type {
  * Chống ghi đè vẫn do Server kiểm tra rowVersion (409 + hộp thoại xung đột), không phụ thuộc realtime.
  */
 
-/** Chu kỳ tự tải lại dữ liệu của tab đang xem. */
-export const AUTO_REFRESH_MS = 60_000;
+/**
+ * Chu kỳ tự tải lại dữ liệu của tab đang xem: 1 giờ (06/12/2026, trước là 1 phút). Xưởng gần 1.000 dòng/tuần: tải
+ * mỗi phút làm Server đọc lại cả tuần và bảng vẽ lại liên tục. Muốn xem ngay thay đổi của người khác: nút ↻ / F5.
+ */
+export const AUTO_REFRESH_MS = 60 * 60_000;
 
 /** Quay lại tab trình duyệt sau ít nhất ngần này thì tải lại ngay (không chờ hết chu kỳ). */
-const REFRESH_ON_VISIBLE_AFTER_MS = 30_000;
+const REFRESH_ON_VISIBLE_AFTER_MS = 60 * 60_000;
 
 /** Ai đang sửa dòng nào (khóa mềm). Đã tắt realtime nên luôn rỗng; giữ kiểu để các bảng không phải sửa. */
 export interface WorkReportPresence {

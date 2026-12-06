@@ -60,5 +60,8 @@ public interface IWeeklyFormService
 public readonly record struct SummaryEntry(
     int FormId, int CategoryId, decimal Minutes, DateOnly Start = default, DateOnly End = default);
 
-/// <summary>Vật tư của 1 form cho Tổng hợp (đếm đầu mã).</summary>
-public readonly record struct SummaryMaterial(int FormId, string? MaterialCode, string MaterialName);
+/// <summary>
+/// Vật tư của 1 form cho Tổng hợp (đếm đầu mã). IsSunday: vật tư của dòng đúng 1 ngày Chủ nhật (đếm ở bảng phụ Chủ nhật
+/// của tổ HC, 06/12/2026).
+/// </summary>
+public readonly record struct SummaryMaterial(int FormId, string? MaterialCode, string MaterialName, bool IsSunday = false);

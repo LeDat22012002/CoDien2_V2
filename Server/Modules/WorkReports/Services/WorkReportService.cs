@@ -103,6 +103,8 @@ public class WorkReportService(
 
         // Lọc ngày thực hiện: chỉ dòng có khoảng ngày giao với khoảng lọc, vật tư theo các dòng đó
         var countedIds = new HashSet<int>();
+        // Dòng đúng 1 ngày Chủ nhật: vật tư đếm ở bảng phụ Chủ nhật của tổ HC (06/12/2026)
+        var sundayIds = new HashSet<int>();
         return await formService.BuildSummaryAsync(
             request,
             Phase,
@@ -112,6 +114,9 @@ public class WorkReportService(
                     .Where(x => request.InDateRange(x.StartDate, x.EndDate))
                     .ToList();
                 countedIds.UnionWith(items.Select(x => x.Id));
+                sundayIds.UnionWith(items
+                    .Where(x => WorkAttendanceCalculator.IsSundayOnly(x.StartDate, x.EndDate))
+                    .Select(x => x.Id));
                 return items
                     .Select(x => new SummaryEntry(
                         x.WeeklyFormId, x.WorkCategoryId, WorkItemMapper.EffectiveActualMinutes(x), x.StartDate, x.EndDate))
@@ -119,7 +124,8 @@ public class WorkReportService(
             },
             async formIds => (await materialRepository.GetByFormIdsAsync(formIds, cancellationToken))
                 .Where(x => countedIds.Contains(x.WorkReportItemId))
-                .Select(x => new SummaryMaterial(x.WeeklyFormId, x.MaterialCode, x.MaterialName))
+                .Select(x => new SummaryMaterial(
+                    x.WeeklyFormId, x.MaterialCode, x.MaterialName, sundayIds.Contains(x.WorkReportItemId)))
                 .ToList(),
             cancellationToken);
     }

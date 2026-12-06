@@ -51,6 +51,18 @@ public abstract class WorkReportImportRowBase
     /// <summary>Dòng xung đột (web đã sửa sau khi tải file): người dùng chọn ghi đè bằng file.</summary>
     public bool Overwrite { get; set; }
 
+    /// <summary>
+    /// Dòng mới (không ID) tự ghép với dòng đã có trên web vì giống nội dung (nhập lại file cũ, 05/12/2026): Server điền
+    /// Id (RowVersion rỗng → khác web thì là Xung đột, mặc định giữ web); Client gửi lại nguyên.
+    /// </summary>
+    public bool AutoMatched { get; set; }
+
+    /// <summary>Dòng mới giống dòng đã có / đã xóa trên web (mặc định bỏ qua): người dùng chọn vẫn thêm.</summary>
+    public bool ForceAdd { get; set; }
+
+    /// <summary>Server điền: dòng mới bị bỏ qua vì giống dòng đã có / đã xóa trên web (Client hiện ô "Vẫn thêm").</summary>
+    public bool IsDuplicate { get; set; }
+
     // ----- Kết quả (Server điền) -----
 
     /// <summary><see cref="WorkReportImportStatuses"/>.</summary>

@@ -114,6 +114,15 @@ public class WorkReportSummaryDto
 
     /// <summary>Dòng tổng cộng.</summary>
     public WorkReportSummaryRowDto Total { get; init; } = null!;
+
+    /// <summary>
+    /// Bảng phụ "Giờ công Chủ nhật" (06/12/2026, Server/Docs/HUONG_DAN_CHU_NHAT_HC.md): tổ HC có phút Chủ nhật &gt; 0 trong
+    /// khoảng đang xem; phút theo đầu mục của dòng Chủ nhật, Manpower = phút ÷ công ngày HC (450). Rỗng = ẩn bảng phụ.
+    /// </summary>
+    public IReadOnlyList<WorkReportSummaryRowDto> SundayRows { get; init; } = [];
+
+    /// <summary>Dòng tổng cộng của bảng phụ Chủ nhật; null khi không có tổ nào.</summary>
+    public WorkReportSummaryRowDto? SundayTotal { get; init; }
 }
 
 public class WorkReportSummaryRowDto
@@ -143,13 +152,25 @@ public class WorkReportSummaryRowDto
     public decimal? DailyCapacityMinutes { get; init; }
 
     /// <summary>
-    /// Số ngày tính giờ công trong khoảng lọc: HC = ngày làm, bỏ Chủ nhật (chỉ chọn Chủ nhật = 1 ngày); KIP = số
-    /// <b>ngày có việc</b> (có dòng phút &gt; 0 phủ, có thể 0). Null = không lọc ngày.
+    /// Số ngày tính giờ công trong khoảng lọc: HC = ngày làm T2 → T7 (khoảng chỉ có Chủ nhật = 0, Chủ nhật tính riêng ở
+    /// <see cref="SundayManpower"/>); KIP = số <b>ngày có việc</b> (có dòng phút &gt; 0 phủ, có thể 0). Null = không lọc ngày.
     /// </summary>
     public int? CapacityDays { get; init; }
 
     /// <summary>Nhân lực quy đổi = tổng phút ÷ giờ công hiệu dụng (cả tuần hoặc theo ngày lọc); dòng tổng = cộng các dòng.</summary>
     public decimal Manpower { get; init; }
+
+    /// <summary>
+    /// Tổ HC (06/12/2026): phút của dòng Chủ nhật (không nằm trong <see cref="MinutesByCategory"/> / <see cref="TotalMinutes"/>
+    /// của bảng chính). KIP = 0. Dòng tổng = cộng các tổ.
+    /// </summary>
+    public decimal SundayMinutes { get; init; }
+
+    /// <summary>
+    /// Cột "Nhân lực CN": phút Chủ nhật ÷ công ngày HC (450), làm tròn 2 số. Null ("-") = KIP, hoặc tổ HC không có phút Chủ
+    /// nhật trong khoảng đang xem. Dòng tổng = cộng các tổ HC (null khi không tổ nào có).
+    /// </summary>
+    public decimal? SundayManpower { get; init; }
 
     /// <summary>
     /// Báo cáo (01/12/2026): có mặt so với nhân lực quy đổi trong khoảng lọc; IsOverloaded = tô đỏ ô Nhân lực quy đổi.

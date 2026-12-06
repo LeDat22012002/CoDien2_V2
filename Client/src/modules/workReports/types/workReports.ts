@@ -578,6 +578,13 @@ export interface WorkReportSummaryRow {
   /** Số ngày tính giờ công trong khoảng lọc: HC = ngày làm (bỏ Chủ nhật), KIP = ngày có việc (có thể 0); null = cả tuần. */
   capacityDays?: number | null;
   manpower: number;
+  /**
+   * Tổ HC (06/12/2026, Server/Docs/HUONG_DAN_CHU_NHAT_HC.md): phút của dòng Chủ nhật — không nằm trong minutesByCategory /
+   * totalMinutes / manpower của bảng chính (chỉ T2 → T7). Kíp = 0.
+   */
+  sundayMinutes?: number;
+  /** Cột "Nhân lực CN" = phút Chủ nhật ÷ 450; null = "-" (kíp, hoặc tổ HC không đi làm Chủ nhật trong khoảng đang xem). */
+  sundayManpower?: number | null;
   itemCount: number;
   status?: FormPhaseStatus | null;
   /** Báo cáo: có mặt so với nhân lực quy đổi trong khoảng lọc (isOverloaded → tô đỏ ô Nhân lực quy đổi). */
@@ -593,6 +600,13 @@ export interface WorkReportSummary {
   columns: WorkCategory[];
   rows: WorkReportSummaryRow[];
   total: WorkReportSummaryRow;
+  /**
+   * Bảng phụ "Giờ công Chủ nhật": tổ HC có phút Chủ nhật trong khoảng đang xem (phút theo đầu mục của dòng Chủ nhật,
+   * manpower = phút ÷ 450, dailyCapacityMinutes = 450). Rỗng = ẩn bảng phụ.
+   */
+  sundayRows?: WorkReportSummaryRow[];
+  /** Dòng tổng của bảng phụ; null khi không có tổ nào. */
+  sundayTotal?: WorkReportSummaryRow | null;
 }
 
 // ===== Trang công khai: Hôm nay / Phân tích =====
@@ -688,6 +702,12 @@ export interface WorkReportImportRowBase {
   rowVersion?: string | null;
   skip: boolean;
   overwrite: boolean;
+  /** Dòng mới tự ghép với dòng đã có trên web vì giống nội dung (nhập lại file cũ): Server điền, gửi lại nguyên. */
+  autoMatched?: boolean;
+  /** Dòng mới giống dòng đã có / đã xóa trên web (mặc định bỏ qua): người dùng chọn vẫn thêm. */
+  forceAdd?: boolean;
+  /** Server điền: dòng mới bị bỏ qua vì giống dòng đã có / đã xóa trên web → hiện ô "Vẫn thêm". */
+  isDuplicate?: boolean;
   status: WorkReportImportStatus;
   errors: Record<string, string[]>;
   warnings: string[];

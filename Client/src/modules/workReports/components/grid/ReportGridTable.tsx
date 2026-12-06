@@ -26,10 +26,13 @@ import { MinutesInput } from "@/modules/workReports/components/MinutesInput";
 import { EMPTY_TEXT, formatNumber } from "@/shared/utils/format";
 // import { AttendanceWarning } from "@/modules/workReports/components/attendance/AttendanceWarning";
 import { notify } from "@/shared/utils/notify";
+import { collapsibleRowProps } from "@/modules/workReports/components/collapsible/CollapsibleTable";
 import {
-  COLLAPSIBLE_TABLE_COMPONENTS,
-  collapsibleRowProps,
-} from "@/modules/workReports/components/collapsible/CollapsibleTable";
+  WINDOWED_TABLE_COMPONENTS,
+  WindowPaddingProvider,
+  useWindowedRows,
+  withCellMemo,
+} from "@/modules/workReports/components/grid/windowedRows";
 import { ConflictResolveModal } from "@/modules/workReports/components/ConflictResolveModal";
 import {
   diffConflictFields,
@@ -203,6 +206,13 @@ export const ReportGridTable = ({
     editing,
     collapsed: collapse.collapsed,
   });
+  // Xưởng nhiều dòng: chỉ vẽ dòng đang nhìn thấy (cuộn tới đâu vẽ tới đó) — windowedRows.tsx
+  const windowed = useWindowedRows(rows, scrollY, [
+    isBusy,
+    editing,
+    editingForm,
+    editingItem,
+  ]);
 
   const canEditAny = forms.some((form) => form.canEditNow);
 
@@ -871,47 +881,51 @@ export const ReportGridTable = ({
           }}
           className="min-h-72 flex-1 overflow-hidden"
         >
-          <Table<Row>
-            rowKey="key"
-            size="small"
-            bordered
-            columns={columns}
-            dataSource={rows}
-            pagination={false}
-            components={COLLAPSIBLE_TABLE_COMPONENTS}
-            tableLayout="fixed"
-            scroll={{ x: sumColumnWidths(leafColumns), y: scrollY }}
-            title={() => (
-              <div className="text-center text-sm font-bold uppercase">
-                {grid.title}
-              </div>
-            )}
-            className={SHEET_TABLE_CLASS}
-            onRow={(row) => ({
-              ...collapsibleRowProps(row.collapsed),
-              onDoubleClick: () => {
-                if (row.kind !== "item" || isBusy) return;
-                const lock = editor.lockOf(row.form.formId, row.item.id);
-                if (lock && editor.canUpdateItem(row.form, row.item)) {
-                  notify.info(`${lock.fullName} đang sửa dòng này.`, {
-                    toastId: `lock-${row.item.id}`,
-                  });
-                  return;
+          <div ref={windowed.ref} className="contents">
+            <WindowPaddingProvider value={windowed.padding}>
+              <Table<Row>
+                rowKey="key"
+                size="small"
+                bordered
+                columns={withCellMemo(columns, windowed.shouldCellUpdate)}
+                dataSource={windowed.rows}
+                pagination={false}
+                components={WINDOWED_TABLE_COMPONENTS}
+                tableLayout="fixed"
+                scroll={{ x: sumColumnWidths(leafColumns), y: scrollY }}
+                title={() => (
+                  <div className="text-center text-sm font-bold uppercase">
+                    {grid.title}
+                  </div>
+                )}
+                className={SHEET_TABLE_CLASS}
+                onRow={(row) => ({
+                  ...collapsibleRowProps(row.collapsed),
+                  onDoubleClick: () => {
+                    if (row.kind !== "item" || isBusy) return;
+                    const lock = editor.lockOf(row.form.formId, row.item.id);
+                    if (lock && editor.canUpdateItem(row.form, row.item)) {
+                      notify.info(`${lock.fullName} đang sửa dòng này.`, {
+                        toastId: `lock-${row.item.id}`,
+                      });
+                      return;
+                    }
+                    startEdit(row.form, row.item);
+                  },
+                })}
+                rowClassName={(row) =>
+                  isEditingRow(row)
+                    ? EDITING_ROW_CLASS
+                    : row.kind === "item" && row.item.isUnplanned
+                      ? UNPLANNED_ROW_CLASS
+                      : ""
                 }
-                startEdit(row.form, row.item);
-              },
-            })}
-            rowClassName={(row) =>
-              isEditingRow(row)
-                ? EDITING_ROW_CLASS
-                : row.kind === "item" && row.item.isUnplanned
-                  ? UNPLANNED_ROW_CLASS
-                  : ""
-            }
-            locale={{
-              emptyText: "Chưa có đầu mục công việc áp dụng cho xưởng.",
-            }}
-          />
+                locale={{
+                  emptyText: "Chưa có đầu mục công việc áp dụng cho xưởng.",
+                }}
+              />
+            </WindowPaddingProvider>
+          </div>
         </div>
       </ConfigProvider>
       {conflictModal}

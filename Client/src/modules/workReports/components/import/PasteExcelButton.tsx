@@ -1,9 +1,11 @@
 import { SnippetsOutlined } from "@ant-design/icons";
 import { Alert, Button, Input, Modal, Select, Tooltip, Typography } from "antd";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LoadingOverlay } from "@/shared/components/LoadingOverlay";
 import { notify } from "@/shared/utils/notify";
 import { ImportPreviewModal } from "@/modules/workReports/components/import/ImportPreviewModal";
+import { useWorkReportGuide } from "@/modules/workReports/components/guide/WorkReportGuide";
+import { GUIDE_TARGET } from "@/modules/workReports/constants/workReportGuides";
 import { usePreviewWorkReportPaste } from "@/modules/workReports/hooks/useWorkReportQueries";
 import type {
   WeeklyForm,
@@ -57,9 +59,17 @@ export const PasteExcelButton = ({
   const previewMutation = usePreviewWorkReportPaste();
   const kindText = kind === "MATERIALS" ? "vật tư" : "công việc";
 
+  // Hướng dẫn "Dán từ Excel": tour mở / đóng hộp thoại dán ở các bước chỉ vào bên trong
+  const guideModalOpen = useWorkReportGuide().modalOpenFor("paste-excel");
+  useEffect(() => {
+    if (guideModalOpen === true) openInput();
+    if (guideModalOpen === false) setOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guideModalOpen]);
+
   if (editableForms.length === 0) return null;
 
-  const openInput = () => {
+  function openInput() {
     // Chọn sẵn: tổ/kíp đang lọc, hoặc tổ/kíp duy nhất sửa được
     setFormId(
       editableForms.find((form) => form.formId === defaultFormId)?.formId ??
@@ -67,7 +77,7 @@ export const PasteExcelButton = ({
     );
     setText("");
     setOpen(true);
-  };
+  }
 
   const read = async (
     target: { formId: number; text: string },
@@ -97,7 +107,11 @@ export const PasteExcelButton = ({
   return (
     <>
       <Tooltip title={`Dán các dòng ${kindText} copy từ file Excel mẫu`}>
-        <Button icon={<SnippetsOutlined />} onClick={openInput}>
+        <Button
+          icon={<SnippetsOutlined />}
+          onClick={openInput}
+          data-tour={GUIDE_TARGET.pasteButton}
+        >
           <span className="max-sm:hidden">Dán từ Excel</span>
         </Button>
       </Tooltip>
@@ -113,6 +127,7 @@ export const PasteExcelButton = ({
             <Button onClick={() => setOpen(false)}>Đóng</Button>
             <Button
               type="primary"
+              data-tour={GUIDE_TARGET.pastePreview}
               disabled={!formId || !text.trim()}
               loading={previewMutation.isPending}
               onClick={() => formId && void read({ formId, text })}
@@ -123,7 +138,10 @@ export const PasteExcelButton = ({
         }
       >
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1">
+          <div
+            className="flex flex-col gap-1"
+            data-tour={GUIDE_TARGET.pasteForm}
+          >
             <Typography.Text strong>Tổ/kíp</Typography.Text>
             <Select<number>
               aria-label="Tổ/kíp dán vào"
@@ -138,7 +156,10 @@ export const PasteExcelButton = ({
               optionFilterProp="label"
             />
           </div>
-          <div className="flex flex-col gap-1">
+          <div
+            className="flex flex-col gap-1"
+            data-tour={GUIDE_TARGET.pasteText}
+          >
             <Typography.Text strong>Nội dung dán</Typography.Text>
             <Input.TextArea
               aria-label="Nội dung dán từ Excel"

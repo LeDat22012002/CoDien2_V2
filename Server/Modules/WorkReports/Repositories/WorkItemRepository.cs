@@ -57,6 +57,17 @@ public abstract class WorkItemRepository<TItem, TWorker>(AppDbContext dbContext)
             .Select(x => new WorkItemCodeUsage(x.Id, x.Code, x.WorkCategoryId, x.StartDate, x.EndDate, x.CodeSeq))
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<WorkItemContent>> GetDeletedByFormIdsAsync(
+        IReadOnlyCollection<int> formIds, CancellationToken cancellationToken) =>
+        formIds.Count == 0
+            ? []
+            : await Items.AsNoTracking().IgnoreQueryFilters()
+                .Where(x => x.IsDeleted && formIds.Contains(x.WeeklyFormId))
+                .Select(x => new WorkItemContent(
+                    x.Id, x.WeeklyFormId, x.Code, x.WorkCategoryId, x.Description, x.EquipmentCode, x.EquipmentName,
+                    x.StartDate))
+                .ToListAsync(cancellationToken);
+
     public void Add(TItem item) => Items.Add(item);
 
     /// <summary>

@@ -171,12 +171,12 @@ export const WORK_REPORT_QUERY_KEYS = {
 };
 
 /**
- * Dữ liệu tuần (lưới, Tổng hợp, Vật tư, Nhân sự, Hôm nay): coi là mới trong 30 giây → mở lại tab / đổi qua lại không
- * gọi API lại liên tục. Tự tải lại định kỳ + khi quay lại tab trình duyệt do useWorkReportAutoRefresh lo
+ * Dữ liệu tuần (lưới, Tổng hợp, Vật tư, Nhân sự, Hôm nay): coi là mới trong 5 phút (06/12/2026, trước 30 giây) → mở lại
+ * tab / đổi qua lại không gọi API lại liên tục. Tự tải lại định kỳ + khi quay lại tab trình duyệt do useWorkReportAutoRefresh lo
  * (thay realtime), nên tắt tự tải khi focus cửa sổ để không gọi 2 lần. Lưu / xóa vẫn làm mới ngay (invalidate).
  */
 const DATA_QUERY_OPTIONS = {
-  staleTime: 30_000,
+  staleTime: 5 * 60_000,
   refetchOnWindowFocus: false,
 } as const;
 

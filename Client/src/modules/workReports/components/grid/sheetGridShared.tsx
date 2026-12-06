@@ -383,7 +383,7 @@ const renderWorkers = (
   if (item.isWholeUnit) {
     return (
       <Tooltip title={names.join(", ")}>
-        <span className="cursor-help whitespace-pre-line">
+        <span className=" whitespace-pre-line">
           {item.wholeGroups.length > 0
             ? item.wholeGroups
                 .map((group) => wholeGroupLabel(group.name))

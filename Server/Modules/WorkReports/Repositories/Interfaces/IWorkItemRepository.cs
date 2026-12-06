@@ -22,6 +22,10 @@ public interface IWorkItemRepository<TItem> where TItem : class
     /// <summary>Các dòng (chưa xóa) của form đang dùng mã code (không phân biệt hoa thường).</summary>
     Task<IReadOnlyList<WorkItemCodeUsage>> GetCodeUsagesAsync(int formId, string code, CancellationToken cancellationToken);
 
+    /// <summary>Dòng ĐÃ XÓA (xóa mềm) của các form: nhập lại file cũ không thêm lại dòng người dùng đã xóa trên web.</summary>
+    Task<IReadOnlyList<WorkItemContent>> GetDeletedByFormIdsAsync(
+        IReadOnlyCollection<int> formIds, CancellationToken cancellationToken);
+
     void Add(TItem item);
 
     void Remove(TItem item);
@@ -32,6 +36,11 @@ public interface IWorkItemRepository<TItem> where TItem : class
 
 /// <summary>1 dòng đang dùng 1 mã công việc: để kiểm tra dùng chung mã (cùng đầu mục, khác ngày).</summary>
 public sealed record WorkItemCodeUsage(int Id, string Code, int WorkCategoryId, DateOnly StartDate, DateOnly EndDate, int CodeSeq);
+
+/// <summary>Nội dung dùng để nhận ra dòng giống nhau: đầu mục, hạng mục, thiết bị, ngày.</summary>
+public sealed record WorkItemContent(
+    int Id, int WeeklyFormId, string Code, int WorkCategoryId, string Description, string? EquipmentCode,
+    string? EquipmentName, DateOnly StartDate);
 
 public interface IWorkPlanItemRepository : IWorkItemRepository<WorkPlanItem>;
 

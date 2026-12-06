@@ -18,12 +18,18 @@ public readonly record struct AttendanceWork(DateOnly Start, DateOnly End, decim
 /// - Có mặt ngày = quân số − vắng; khoảng nhiều ngày: quân số − lượt vắng ÷ số ngày tính bình quân.
 /// - Vượt: quy đổi (làm tròn 2 số) &gt; có mặt, xét riêng từng ngày và riêng cả khoảng (ngày lẻ vượt không làm đỏ cả
 ///   khoảng). Chưa có quân số thì không cảnh báo.
+/// - Chủ nhật tổ HC (06/12/2026, Server/Docs/HUONG_DAN_CHU_NHAT_HC.md): tính riêng. Ô ngày Chủ nhật vẫn hiện phút và quy
+///   đổi (÷ 450) nhưng không cảnh báo vượt (không đánh vắng Chủ nhật được); quy đổi cả tuần / khoảng chỉ lấy phút T2 → T7.
 /// </summary>
 public static class WorkAttendanceCalculator
 {
     public static bool IsShift(string laborType) => laborType == LaborTypes.Shift;
 
     public static bool IsWorkday(DateOnly day, bool isShift) => isShift || day.DayOfWeek != DayOfWeek.Sunday;
+
+    /// <summary>Dòng đúng 1 ngày Chủ nhật (tổ HC chỉ nhập được Chủ nhật dạng CN → CN).</summary>
+    public static bool IsSundayOnly(DateOnly start, DateOnly end) =>
+        start.DayOfWeek == DayOfWeek.Sunday && (end == start || end == default);
 
     /// <summary>Công ngày (phút/người) theo loại giờ công: HC = tuần ÷ 6, KIP = 1 ca 600 phút.</summary>
     public static decimal DailyCapacity(decimal weeklyCapacity, string laborType) =>
@@ -119,15 +125,17 @@ public static class WorkAttendanceCalculator
             var minutes = Math.Round(minutesByDay.GetValueOrDefault(day), 2);
             var manpower = daily > 0 ? Math.Round(minutes / daily, 2) : 0;
             var present = memberCount is { } count ? Math.Max(count - absent, 0) : (int?)null;
+            var isWorkday = IsWorkday(day, isShift);
             return new WorkAttendanceDayDto
             {
                 Date = day,
-                IsWorkday = IsWorkday(day, isShift),
+                IsWorkday = isWorkday,
                 Absent = absent,
                 Present = present,
                 Minutes = minutes,
                 Manpower = manpower,
-                IsOverloaded = present is { } p && minutes > 0 && manpower > p,
+                // Chủ nhật tổ HC: tính riêng, không cảnh báo
+                IsOverloaded = isWorkday && present is { } p && minutes > 0 && manpower > p,
             };
         }).ToList();
 
@@ -145,7 +153,8 @@ public static class WorkAttendanceCalculator
         var absenceCount = averageDays.Sum(x => x.Absent);
         var averageAbsent = Math.Round((decimal)absenceCount / workdayCount, 2);
         var averagePresent = memberCount is { } members ? Math.Round(members - averageAbsent, 2) : (decimal?)null;
-        var totalMinutes = days.Sum(x => x.Minutes);
+        // Tổ HC: chỉ phút T2 → T7 (Chủ nhật tính riêng); KIP: mọi ngày là ngày làm
+        var totalMinutes = workdays.Sum(x => x.Minutes);
         var manpowerTotal = rangeManpower
                             ?? (isWholeWeek
                                 ? (form.CapacityMinutes > 0 ? Math.Round(totalMinutes / form.CapacityMinutes, 2) : 0)
@@ -185,8 +194,14 @@ public static class WorkAttendanceCalculator
                     ? counted.Sum(u => u.Days.FirstOrDefault(d => d.Date == group.Key)?.Present ?? 0)
                     : (int?)null;
                 var manpower = group.Sum(x => x.Manpower);
-                // So với có mặt: chỉ cộng quy đổi của tổ/kíp có quân số
-                var countedManpower = counted.Sum(u => u.Days.FirstOrDefault(d => d.Date == group.Key)?.Manpower ?? 0);
+                // So với có mặt: chỉ cộng quy đổi / có mặt của tổ/kíp có quân số và ngày đó là ngày làm (Chủ nhật tổ HC tính
+                // riêng, không đưa vào cảnh báo)
+                var workdayUnits = counted
+                    .Select(u => u.Days.FirstOrDefault(d => d.Date == group.Key))
+                    .Where(d => d is { IsWorkday: true })
+                    .ToList();
+                var countedManpower = workdayUnits.Sum(d => d!.Manpower);
+                var countedPresent = workdayUnits.Sum(d => d!.Present ?? 0);
                 return new WorkAttendanceDayDto
                 {
                     Date = group.Key,
@@ -195,7 +210,8 @@ public static class WorkAttendanceCalculator
                     Present = present,
                     Minutes = group.Sum(x => x.Minutes),
                     Manpower = manpower,
-                    IsOverloaded = present is { } p && countedManpower > 0 && Math.Round(countedManpower, 2) > p,
+                    IsOverloaded = workdayUnits.Count > 0 && countedManpower > 0
+                                   && Math.Round(countedManpower, 2) > countedPresent,
                 };
             })
             .ToList();

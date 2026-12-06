@@ -273,10 +273,12 @@ public static partial class WorkReportExcelBuilder
     {
         var summary = data.Summary;
         var categoryColumns = summary.Columns;
-        // STT, Tổ, KTV, Số đầu MVT, [đầu mục…], Tổng giờ công, Tổng nhân lực, Ghi chú
+        // STT, Tổ, KTV, Số đầu MVT, [đầu mục…], Tổng giờ công, Tổng nhân lực, Tổng nhân lực Chủ nhật, Ghi chú
+        // (06/12/2026: tổ HC tính T2 → T7, Chủ nhật tách riêng — Server/Docs/HUONG_DAN_CHU_NHAT_HC.md)
         var totalColumn = 5 + categoryColumns.Count;
         var manpowerColumn = totalColumn + 1;
-        var noteColumn = totalColumn + 2;
+        var sundayColumn = totalColumn + 2;
+        var noteColumn = totalColumn + 3;
 
         WriteTitle(sheet, noteColumn, 40,
             $"TỔNG HỢP DỮ LIỆU {(IsPlan(data.Phase) ? "KẾ HOẠCH TUẦN TIẾP THEO" : "BÁO CÁO")} – " +
@@ -285,7 +287,7 @@ public static partial class WorkReportExcelBuilder
 
         var headers = new List<string> { "STT", "Tổ thực hiện", "KTV phụ trách", "Số lượng đầu MVT" };
         headers.AddRange(categoryColumns.Select(x => $"{x.Code}\n(Phút)"));
-        headers.AddRange(["Tổng giờ công\n(Phút)", "Tổng nhân lực (người)", "Ghi chú"]);
+        headers.AddRange(["Tổng giờ công\n(Phút)", "Tổng nhân lực (người)", "Tổng nhân lực Chủ nhật", "Ghi chú"]);
         for (var index = 0; index < headers.Count; index++)
         {
             sheet.Cell(2, index + 1).Value = headers[index];
@@ -293,6 +295,7 @@ public static partial class WorkReportExcelBuilder
         }
 
         StyleHeader(sheet.Range(2, 1, 2, noteColumn), sheet.Range(3, 1, 3, noteColumn));
+        sheet.Cell(2, sundayColumn).Style.Font.FontColor = Red;
         sheet.Row(2).Height = 45.75;
         sheet.Row(3).Height = 18.75;
 
@@ -318,6 +321,7 @@ public static partial class WorkReportExcelBuilder
             var manpower = sheet.Cell(row, manpowerColumn);
             manpower.Value = (double)item.Manpower;
             manpower.Style.NumberFormat.Format = "#,##0.00";
+            SetSundayManpower(sheet.Cell(row, sundayColumn), item.SundayManpower);
             sheet.Cell(row, noteColumn).Value = item.Status == FormPhaseStatuses.Locked ? string.Empty : "Chưa chốt";
             sheet.Row(row).Height = 30;
             row++;
@@ -338,6 +342,19 @@ public static partial class WorkReportExcelBuilder
 
             // Tổng phút có phần lẻ (vd 30,5) vẫn hiện số lẻ; số nguyên không có dấu phẩy thừa
             ApplySmartNumberFormat(sheet.Range(row, 5, row, totalColumn));
+
+            // Cột Chủ nhật: cộng các tổ HC (ô "-" là chữ, SUM bỏ qua); không tổ nào đi Chủ nhật → "-"
+            var sundayTotal = sheet.Cell(row, sundayColumn);
+            if (summary.Total.SundayManpower is null)
+            {
+                sundayTotal.Value = "-";
+            }
+            else
+            {
+                var letter = XLHelper.GetColumnLetterFromNumber(sundayColumn);
+                sundayTotal.FormulaA1 = $"SUM({letter}{firstDataRow}:{letter}{lastDataRow})";
+                sundayTotal.Style.NumberFormat.Format = "#,##0.00";
+            }
         }
 
         var totalRange = sheet.Range(row, 1, row, noteColumn);
@@ -374,6 +391,7 @@ public static partial class WorkReportExcelBuilder
             "*** Chú ý:",
             "- Cột (4): chỉ thống kê số mã vật tư khác nhau, không cộng số lượng của từng mã.",
             $"- Tổng nhân lực = tổng giờ công ÷ giờ công hiệu dụng/tuần của tổ/kíp (HC: {FormatMinutes(hc)} phút; Kíp: {FormatMinutes(kip)} phút).",
+            $"- Tổ hành chính: bảng trên chỉ tính thứ 2 → thứ 7; Chủ nhật tính riêng: Tổng nhân lực Chủ nhật = giờ công Chủ nhật ÷ {FormatMinutes(hc is { } hcWeek ? Math.Round(hcWeek / 6, 2) : null)} phút (bảng Giờ công Chủ nhật).",
             IsPlan(data.Phase)
                 ? "- Giờ công: cột (11) Theo kế hoạch của từng tổ/kíp."
                 : "- Giờ công: cột (12) Theo thực tế của từng tổ/kíp (ô trống = theo kế hoạch).",
@@ -384,6 +402,8 @@ public static partial class WorkReportExcelBuilder
             cell.Value = note;
             cell.Style.Font.Italic = true;
         }
+
+        BuildSundayTable(sheet, summary, noteRow + 2, totalColumn, manpowerColumn, sundayColumn);
 
         sheet.Column(1).Width = 7;
         sheet.Column(2).Width = 25.4;
@@ -396,6 +416,7 @@ public static partial class WorkReportExcelBuilder
 
         sheet.Column(totalColumn).Width = 16.3;
         sheet.Column(manpowerColumn).Width = 15.9;
+        sheet.Column(sundayColumn).Width = 15.9;
         sheet.Column(noteColumn).Width = 24.7;
         sheet.Column(constantsColumn).Width = 20.7;
         sheet.Column(constantsColumn + 1).Width = 14.7;
@@ -424,6 +445,109 @@ public static partial class WorkReportExcelBuilder
             AnchorRow: 4,
             WidthColumns: 8,
             HeightRows: 22);
+    }
+
+    /// <summary>Ô Tổng nhân lực Chủ nhật: số 2 chữ số lẻ; không có (KIP / tổ HC không đi Chủ nhật) = "-".</summary>
+    private static void SetSundayManpower(IXLCell cell, decimal? value)
+    {
+        if (value is { } number)
+        {
+            cell.Value = (double)number;
+            cell.Style.NumberFormat.Format = "#,##0.00";
+        }
+        else
+        {
+            cell.Value = "-";
+        }
+    }
+
+    /// <summary>
+    /// Bảng phụ "TỔNG HỢP DỮ LIỆU - GIỜ CÔNG CHỦ NHẬT" (06/12/2026) dưới bảng chính, cùng cột: STT, Tổ, KTV, Số đầu MVT,
+    /// [đầu mục…], Tổng giờ công, Tổng nhân lực 1 ngày CN, Hành chính (phút) Chủ nhật. Chỉ tổ HC có phút Chủ nhật; không
+    /// có tổ nào thì không vẽ.
+    /// </summary>
+    private static void BuildSundayTable(
+        IXLWorksheet sheet, WorkReportSummaryDto summary, int startRow, int totalColumn, int manpowerColumn, int dailyColumn)
+    {
+        if (summary.SundayRows.Count == 0)
+        {
+            return;
+        }
+
+        var categoryColumns = summary.Columns;
+        var titleRow = startRow;
+        var title = sheet.Range(titleRow, 1, titleRow, dailyColumn);
+        title.Merge();
+        title.Value = "TỔNG HỢP DỮ LIỆU - GIỜ CÔNG CHỦ NHẬT";
+        title.Style.Font.Bold = true;
+        title.Style.Font.FontSize = 13;
+        title.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+
+        var headerRow = titleRow + 1;
+        var headers = new List<string> { "STT", "Tổ thực hiện", "KTV phụ trách", "Số lượng đầu MVT" };
+        headers.AddRange(categoryColumns.Select(x => $"{x.Code}\n(Phút)"));
+        headers.AddRange(["Tổng giờ công\n(Phút)", "Tổng nhân lực 1 ngày CN", "Hành chính (Phút)\nChủ nhật"]);
+        for (var index = 0; index < headers.Count; index++)
+        {
+            sheet.Cell(headerRow, index + 1).Value = headers[index];
+        }
+
+        var header = sheet.Range(headerRow, 1, headerRow, dailyColumn);
+        header.Style.Fill.BackgroundColor = HeaderFill;
+        header.Style.Font.Bold = true;
+        header.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        header.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        header.Style.Alignment.WrapText = true;
+        ApplyBorders(header);
+        sheet.Cell(headerRow, dailyColumn).Style.Fill.BackgroundColor = UnitFill;
+        sheet.Row(headerRow).Height = 45.75;
+
+        var row = headerRow + 1;
+        var firstDataRow = row;
+        var index2 = 1;
+        foreach (var item in summary.SundayRows)
+        {
+            Set(sheet.Cell(row, 1), index2++);
+            var unit = sheet.Cell(row, 2);
+            unit.Value = item.UnitName;
+            unit.Style.Fill.BackgroundColor = UnitFill;
+            unit.Style.Font.Bold = true;
+            unit.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+            sheet.Cell(row, 3).Value = item.EngineerNames ?? string.Empty;
+            Set(sheet.Cell(row, 4), item.MaterialCodeCount);
+            for (var column = 0; column < categoryColumns.Count; column++)
+            {
+                SetNumber(sheet.Cell(row, 5 + column), item.MinutesByCategory.GetValueOrDefault(categoryColumns[column].Id));
+            }
+
+            SetNumber(sheet.Cell(row, totalColumn), item.TotalMinutes);
+            var manpower = sheet.Cell(row, manpowerColumn);
+            manpower.Value = (double)item.Manpower;
+            manpower.Style.NumberFormat.Format = "#,##0.00";
+            SetNumber(sheet.Cell(row, dailyColumn), item.DailyCapacityMinutes);
+            sheet.Row(row).Height = 22;
+            row++;
+        }
+
+        var lastDataRow = row - 1;
+        sheet.Cell(row, 2).Value = "Tổng";
+        for (var column = 4; column <= manpowerColumn; column++)
+        {
+            var cell = sheet.Cell(row, column);
+            var letter = XLHelper.GetColumnLetterFromNumber(column);
+            cell.FormulaA1 = $"SUM({letter}{firstDataRow}:{letter}{lastDataRow})";
+            cell.Style.NumberFormat.Format = column == manpowerColumn ? "#,##0.00" : NumberFormat;
+        }
+
+        ApplySmartNumberFormat(sheet.Range(row, 5, row, totalColumn));
+        sheet.Range(row, 1, row, dailyColumn).Style.Font.Bold = true;
+
+        var body = sheet.Range(firstDataRow, 1, row, dailyColumn);
+        ApplyBorders(body);
+        body.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        body.Style.Alignment.WrapText = true;
+        sheet.Range(firstDataRow, 1, row, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        sheet.Range(firstDataRow, 4, row, dailyColumn).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
     }
 
     // ===== Sheet VẬT TƯ SỬ DỤNG =====

@@ -4,7 +4,7 @@ import {
   InboxOutlined,
 } from "@ant-design/icons";
 import { Alert, Button, Modal, Steps, Tooltip, Typography, Upload } from "antd";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LoadingOverlay } from "@/shared/components/LoadingOverlay";
 import { notify } from "@/shared/utils/notify";
 import {
@@ -12,6 +12,8 @@ import {
   type WorkReportExportParams,
 } from "@/modules/workReports/api/workReportExport";
 import { ImportPreviewModal } from "@/modules/workReports/components/import/ImportPreviewModal";
+import { useWorkReportGuide } from "@/modules/workReports/components/guide/WorkReportGuide";
+import { GUIDE_TARGET } from "@/modules/workReports/constants/workReportGuides";
 import { usePreviewWorkReportImport } from "@/modules/workReports/hooks/useWorkReportQueries";
 import type { WorkReportImportPreview } from "@/modules/workReports/types/workReports";
 
@@ -38,6 +40,12 @@ export const ImportExcelButton = ({
   const [previewKey, setPreviewKey] = useState(0);
   const previewMutation = usePreviewWorkReportImport();
   const phaseText = params.phase === "PLAN" ? "kế hoạch" : "báo cáo";
+
+  // Hướng dẫn "Nhập Excel": tour mở / đóng hộp thoại ở các bước chỉ vào bên trong
+  const importModalOpen = useWorkReportGuide().modalOpenFor("import-excel");
+  useEffect(() => {
+    if (importModalOpen !== null) setOpen(importModalOpen);
+  }, [importModalOpen]);
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -77,7 +85,11 @@ export const ImportExcelButton = ({
   return (
     <>
       <Tooltip title={`Nhập ${phaseText} tuần này từ file Excel`}>
-        <Button icon={<ImportOutlined />} onClick={() => setOpen(true)}>
+        <Button
+          icon={<ImportOutlined />}
+          onClick={() => setOpen(true)}
+          data-tour={GUIDE_TARGET.importButton}
+        >
           Nhập Excel
         </Button>
       </Tooltip>
@@ -108,6 +120,7 @@ export const ImportExcelButton = ({
                       icon={<DownloadOutlined />}
                       loading={downloading}
                       onClick={() => void handleDownload()}
+                      data-tour={GUIDE_TARGET.importTemplate}
                     >
                       Tải file mẫu
                     </Button>
@@ -118,7 +131,7 @@ export const ImportExcelButton = ({
             {
               title: "Tải file đã điền lên",
               description: (
-                <div className="mb-2">
+                <div className="mb-2" data-tour={GUIDE_TARGET.importUpload}>
                   <Upload.Dragger
                     accept=".xlsx"
                     multiple={false}

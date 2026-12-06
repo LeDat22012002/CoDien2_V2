@@ -50,6 +50,9 @@ src/
 ## UI/UX
 
 - Ant Design cho component tương tác; Tailwind cho layout và khoảng cách. Không dùng thư viện UI khác, không dùng `!important`.
+  Ngoại lệ: ghi đè style bên trong component AntD (class con `.ant-*`) khi không có token / prop thay thế thì được dùng
+  modifier `!` của Tailwind (vd `[&_.ant-table-cell]:px-1.5!`). AntD 6 đã đổi nhiều class con so với AntD 5 (vd Select:
+  `.ant-select-content`, `.ant-select-content-item`; không còn `.ant-select-selector`) — kiểm tra class thật trước khi ghi đè.
 - Ngoại lệ: thông báo toast dùng React Toastify, gọi qua `notify` (`shared/utils/notify.ts`; lỗi API dùng `notify.apiError(error)`), không import thẳng `react-toastify` và không dùng `message`/`notification` của AntD. Lớp phủ chờ toàn màn hình dùng `LoadingOverlay` (`shared/components`).
 - Tùy biến giao diện AntD qua `ConfigProvider` (locale `vi_VN`, theme token). Màu, bo góc, font khai báo một chỗ ở theme, không hardcode rải rác trong component.
 - Khi tạo hoặc sửa giao diện, luôn dùng skill ui-ux-pro-max trước khi viết code. Lấy từ skill phần định hướng (style, bảng màu, typography, UX guideline) rồi áp vào AntD + Tailwind, không dựng lại component bằng thư viện khác.
@@ -72,12 +75,16 @@ src/
 - Form: một cột trên điện thoại, nhiều cột từ `md` trở lên. Input, Select, DatePicker rộng `100%`.
 - Modal: trên điện thoại rộng gần toàn màn hình (hoặc dùng `Drawer`), nội dung dài phải cuộn được; nút hành động luôn nhìn thấy.
 - Chiều cao control chung: 32px khi dùng chuột, 40px trên cảm ứng (khai báo ở `theme.ts`, không đặt `size`/chiều cao riêng cho ô nhập trong component). Khoảng cách giữa các nút đủ rộng để không bấm nhầm.
-- Cỡ chữ không nhỏ hơn 14px; ảnh và biểu đồ co giãn theo container.
+- Cỡ chữ không nhỏ hơn 14px (ngoại lệ: bảng dạng sheet nhiều cột như Báo cáo tuần dùng 12px cho giống file Excel); ảnh và
+  biểu đồ co giãn theo container.
 - Mỗi trang mới phải được kiểm tra ở cả 3 kích thước (điện thoại, tablet, desktop) trước khi coi là xong.
 
 ## Bảng và form
 
 - Table phân trang phía server, có `rowKey` và trạng thái loading; có tìm kiếm, lọc, sắp xếp khi dữ liệu nhiều.
+- Ngoại lệ: bảng dạng sheet (mô phỏng file Excel, vd Báo cáo tuần) không phân trang, chữ dài xuống dòng như Wrap text.
+  Bảng có thể vượt vài trăm dòng thì **chỉ vẽ dòng đang nhìn thấy** (tham khảo `modules/workReports/components/grid/windowedRows.tsx`;
+  module khác cần dùng thì chuyển vào `shared/`), không vẽ cả nghìn dòng vào DOM.
 - Form dùng AntD `Form` với validate rõ ràng, thông báo lỗi dễ hiểu.
 - Dropdown của Select / TreeSelect / AutoComplete luôn rộng bằng ô nhập: không dùng `popupMatchSelectWidth={false}` hay đặt độ rộng popup riêng. Lựa chọn dài thì để AntD cắt "…".
 - Xóa và phê duyệt phải có xác nhận.
@@ -85,3 +92,14 @@ src/
 ## Định dạng hiển thị
 
 - Ngày hiển thị `DD/MM/YYYY`, số định dạng kiểu Việt Nam; dùng hàm trong `shared/utils`, không tự format rải rác.
+
+## Dữ liệu & hiệu năng
+
+- Gọi API qua hook React Query của module. Dữ liệu ít đổi: đặt `staleTime` hợp lý (vd 5 phút) và `refetchOnWindowFocus: false`
+  để đổi tab không gọi lại API liên tục.
+- **Không dùng kết nối giữ lâu** (SignalR, SSE, long polling) khi Server còn chạy IIS trên Windows 10/11 (giới hạn 10 request
+  đồng thời cho cả máy — vài tab mở là treo mọi hệ thống). Cần dữ liệu mới thì tải lại định kỳ (chỉ khi tab trình duyệt
+  đang hiện) + nút tải lại.
+- Tab chứa bảng nặng (AntD `Tabs` giữ tab đã mở trên trang): bọc bảng bằng `memo` và truyền props ổn định (`useMemo` cho
+  object / mảng, hằng mảng rỗng dùng chung) để đổi tab không vẽ lại bảng đang ẩn.
+- AntD `Tooltip`: nội dung rỗng thì truyền `title={undefined}` (mảng rỗng vẫn mở ô đen trống).

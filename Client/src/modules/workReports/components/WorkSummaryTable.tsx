@@ -77,6 +77,17 @@ const manpowerTooltip = (row: WorkReportSummaryRow) => {
   ) : undefined;
 };
 
+/** Ô Nhân lực CN: không có (kíp / tổ HC không đi làm Chủ nhật) = "-". */
+const SUNDAY_EMPTY = "-";
+
+/** Chú thích tiêu đề cột Nhân lực CN (06/12/2026, Server/Docs/HUONG_DAN_CHU_NHAT_HC.md). */
+const SUNDAY_HINT =
+  "Tổ hành chính: bảng này chỉ tính thứ 2 → thứ 7. Chủ nhật tính riêng: nhân lực CN = giờ công Chủ nhật ÷ 450 phút " +
+  "(xem bảng Giờ công Chủ nhật bên dưới). Kíp: Chủ nhật là ca bình thường, đã nằm trong bảng.";
+
+const formatSunday = (value?: number | null) =>
+  value == null ? SUNDAY_EMPTY : formatNumber(value, 2);
+
 /** Cao vùng vẽ biểu đồ tròn khi đứng cạnh bảng. */
 const PIE_HEIGHT = 340;
 
@@ -107,6 +118,8 @@ const WIDTH = {
   category: 72,
   total: 80,
   manpower: 76,
+  sunday: 64,
+  sundayDaily: 76,
 } as const;
 
 /** Cao dòng Tổng cộng (bảng size small): khi scroll.y, Table.Summary fixed nằm ngoài thân bảng nên trừ ra. */
@@ -117,8 +130,165 @@ interface WorkSummaryTableProps {
 }
 
 /**
+ * Bảng phụ "Giờ công Chủ nhật" (06/12/2026): tổ HC có đi làm Chủ nhật trong khoảng đang xem — phút theo đầu mục của dòng
+ * Chủ nhật, nhân lực 1 ngày CN (= phút ÷ 450), dòng tổng. Cùng bộ cột đầu mục với bảng chính; cao theo nội dung.
+ */
+const SundaySummaryTable = ({ summary }: { summary: WorkReportSummary }) => {
+  const rows = summary.sundayRows ?? [];
+  const total = summary.sundayTotal;
+  const columns: TableColumnsType<WorkReportSummaryRow> = [
+    {
+      title: "TT",
+      key: "tt",
+      width: WIDTH.tt,
+      align: "center",
+      fixed: "left",
+      render: (_: unknown, __: WorkReportSummaryRow, index: number) =>
+        index + 1,
+    },
+    {
+      title: "Tổ thực hiện",
+      dataIndex: "unitName",
+      key: "unitName",
+      width: WIDTH.unit,
+      fixed: "left",
+      render: (value: string) => (
+        <Typography.Text ellipsis={{ tooltip: value }}>{value}</Typography.Text>
+      ),
+    },
+    {
+      title: "KS phụ trách",
+      dataIndex: "engineerNames",
+      key: "engineerNames",
+      fixed: "left",
+      width: WIDTH.engineers,
+      responsive: ["md"],
+      render: (value?: string | null) =>
+        value ? (
+          <Typography.Text ellipsis={{ tooltip: value }}>
+            {value}
+          </Typography.Text>
+        ) : (
+          EMPTY_TEXT
+        ),
+    },
+    {
+      title: "Số đầu mã VT",
+      dataIndex: "materialCodeCount",
+      key: "materialCodeCount",
+      width: WIDTH.materialCount,
+      align: "center",
+      render: (value: number) => formatNumber(value),
+    },
+    ...summary.columns.map((category) => ({
+      title: (
+        <span title={category.name} className="font-medium">
+          {category.code}
+        </span>
+      ),
+      key: `category-${category.id}`,
+      width: WIDTH.category,
+      align: "center" as const,
+      render: (_: unknown, row: WorkReportSummaryRow) =>
+        formatNumber(row.minutesByCategory[String(category.id)] ?? 0),
+    })),
+    {
+      title: "Tổng (phút)",
+      dataIndex: "totalMinutes",
+      key: "totalMinutes",
+      width: WIDTH.total,
+      align: "center",
+      render: (value: number) => (
+        <span className="font-semibold">{formatNumber(value)}</span>
+      ),
+    },
+    {
+      title: "Nhân lực ngày CN",
+      dataIndex: "manpower",
+      key: "manpower",
+      width: WIDTH.manpower,
+      align: "center",
+      render: (value: number) => formatNumber(value, 2),
+    },
+    {
+      title: "Hành chính (phút) CN",
+      dataIndex: "dailyCapacityMinutes",
+      key: "dailyCapacityMinutes",
+      width: WIDTH.sundayDaily,
+      align: "center",
+      render: (value?: number | null) =>
+        value == null ? EMPTY_TEXT : formatNumber(value),
+    },
+  ];
+  const scrollX = columns.reduce(
+    (sum, column) =>
+      sum + (typeof column.width === "number" ? column.width : 0),
+    0,
+  );
+
+  return (
+    <div className="flex min-w-0 shrink-0 flex-col gap-1">
+      <Typography.Text strong className="text-center">
+        Giờ công Chủ nhật (Tổ HC)
+      </Typography.Text>
+      <Table<WorkReportSummaryRow>
+        rowKey={(row) => row.formId ?? row.unitName}
+        size="small"
+        bordered
+        columns={columns}
+        dataSource={rows}
+        pagination={false}
+        tableLayout="fixed"
+        scroll={{ x: scrollX }}
+        className="[&_td.ant-table-cell]:whitespace-nowrap [&_th.ant-table-cell]:leading-tight [&_.ant-table-cell]:px-1.5!"
+        summary={() =>
+          total ? (
+            <Table.Summary>
+              <Table.Summary.Row className="bg-bg-layout font-semibold">
+                <Table.Summary.Cell index={0} colSpan={2}>
+                  {total.unitName}
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={2} className="max-md:hidden" />
+                <Table.Summary.Cell index={3} align="center">
+                  {formatNumber(total.materialCodeCount)}
+                </Table.Summary.Cell>
+                {summary.columns.map((category, index) => (
+                  <Table.Summary.Cell
+                    key={category.id}
+                    index={4 + index}
+                    align="center"
+                  >
+                    {formatNumber(
+                      total.minutesByCategory[String(category.id)] ?? 0,
+                    )}
+                  </Table.Summary.Cell>
+                ))}
+                <Table.Summary.Cell
+                  index={4 + summary.columns.length}
+                  align="center"
+                >
+                  {formatNumber(total.totalMinutes)}
+                </Table.Summary.Cell>
+                <Table.Summary.Cell
+                  index={5 + summary.columns.length}
+                  align="center"
+                >
+                  {formatNumber(total.manpower, 2)}
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={6 + summary.columns.length} />
+              </Table.Summary.Row>
+            </Table.Summary>
+          ) : null
+        }
+      />
+    </div>
+  );
+};
+
+/**
  * Sheet Tổng hợp: mỗi tổ/kíp 1 dòng — phút công theo đầu mục, tổng, nhân lực quy đổi
  * (= tổng phút ÷ giờ công hiệu dụng/tuần), số đầu mã vật tư. Kế hoạch cộng giờ KH, báo cáo cộng giờ thực tế.
+ * Tổ HC (06/12/2026): bảng chính chỉ T2 → T7; cột Nhân lực CN + bảng phụ Giờ công Chủ nhật dưới bảng chính.
  * Thân bảng cuộn bên trong khung (scroll.y): hàng tiêu đề cột đứng yên ở trên, dòng Tổng cộng ghim ở dưới.
  * Biểu đồ tròn giờ công theo đầu mục (phút + %), giống biểu đồ ở sheet TỔNG HỢP DỮ LIỆU của file Excel:
  * - Cả xưởng (nhiều tổ/kíp): cạnh bảng (dưới bảng khi màn hình hẹp), bảng cao hết phần còn lại của tab.
@@ -131,6 +301,7 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
   // Thân bảng cao hết phần còn lại của tab (div bọc Table flex-1 trong nội dung tab)
   const { containerRef, scrollY } = useTableScrollY();
   const hasTotalRow = !!summary && summary.rows.length > 0;
+  const hasSunday = !!summary && (summary.sundayRows?.length ?? 0) > 0;
   /** Xem 1 tổ/kíp: biểu đồ nằm dưới bảng. */
   const isUnitView =
     filter.unitId !== undefined ||
@@ -235,6 +406,19 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
         </Tooltip>
       ),
     },
+    {
+      // Tổ HC: Chủ nhật tách riêng (phút CN ÷ 450); kíp / tổ không đi CN: "-"
+      title: (
+        <Tooltip title={SUNDAY_HINT}>
+          <span className=" text-error">Nhân lực CN</span>
+        </Tooltip>
+      ),
+      dataIndex: "sundayManpower",
+      key: "sundayManpower",
+      width: WIDTH.sunday,
+      align: "center",
+      render: (value?: number | null) => formatSunday(value),
+    },
     // {
     //   title: "Trạng thái",
     //   dataIndex: "status",
@@ -281,91 +465,107 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
             : "flex min-h-0 flex-1 flex-col gap-3 xl:flex-row"
         }
       >
+        {/* Cột trái: bảng chính (cao hết phần còn lại) + bảng phụ Chủ nhật (cao theo nội dung) */}
         <div
-          ref={isUnitView ? undefined : containerRef}
           className={
             isUnitView
-              ? "min-w-0 shrink-0"
-              : "min-h-72 min-w-0 flex-1 overflow-hidden"
+              ? "flex min-w-0 shrink-0 flex-col gap-3"
+              : "flex min-h-0 min-w-0 flex-1 flex-col gap-3"
           }
         >
-          <Table<WorkReportSummaryRow>
-            rowKey={(row) => row.formId ?? "total"}
-            size="small"
-            bordered
-            loading={summaryQuery.isFetching}
-            columns={columns}
-            dataSource={summary?.rows ?? []}
-            pagination={false}
-            tableLayout="fixed"
-            scroll={{ x: scrollX, y: bodyHeight }}
-            // Ô dữ liệu 1 dòng; tiêu đề cột được xuống dòng (cột hẹp); đệm ô gọn hơn
-            className="[&_td.ant-table-cell]:whitespace-nowrap [&_th.ant-table-cell]:leading-tight [&_.ant-table-cell]:px-1.5!"
-            locale={{
-              emptyText: (
-                <Empty
-                  image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description="Chưa có tổ/kíp nào trong tuần này"
-                />
-              ),
-            }}
-            summary={() =>
-              summary && hasTotalRow ? (
-                <Table.Summary fixed="bottom">
-                  <Table.Summary.Row className="bg-bg-layout font-semibold">
-                    <Table.Summary.Cell index={0} colSpan={2}>
-                      {summary.total.unitName}
-                    </Table.Summary.Cell>
-                    <Table.Summary.Cell index={2} className="max-md:hidden" />
-                    <Table.Summary.Cell index={3} align="center">
-                      {formatNumber(summary.total.materialCodeCount)}
-                    </Table.Summary.Cell>
-                    {summary.columns.map((category, index) => (
+          <div
+            ref={isUnitView ? undefined : containerRef}
+            className={
+              isUnitView
+                ? "min-w-0 shrink-0"
+                : "min-h-72 min-w-0 flex-1 overflow-hidden"
+            }
+          >
+            <Table<WorkReportSummaryRow>
+              rowKey={(row) => row.formId ?? "total"}
+              size="small"
+              bordered
+              loading={summaryQuery.isFetching}
+              columns={columns}
+              dataSource={summary?.rows ?? []}
+              pagination={false}
+              tableLayout="fixed"
+              scroll={{ x: scrollX, y: bodyHeight }}
+              // Ô dữ liệu 1 dòng; tiêu đề cột được xuống dòng (cột hẹp); đệm ô gọn hơn
+              className="[&_td.ant-table-cell]:whitespace-nowrap [&_th.ant-table-cell]:leading-tight [&_.ant-table-cell]:px-1.5!"
+              locale={{
+                emptyText: (
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description="Chưa có tổ/kíp nào trong tuần này"
+                  />
+                ),
+              }}
+              summary={() =>
+                summary && hasTotalRow ? (
+                  <Table.Summary fixed="bottom">
+                    <Table.Summary.Row className="bg-bg-layout font-semibold">
+                      <Table.Summary.Cell index={0} colSpan={2}>
+                        {summary.total.unitName}
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={2} className="max-md:hidden" />
+                      <Table.Summary.Cell index={3} align="center">
+                        {formatNumber(summary.total.materialCodeCount)}
+                      </Table.Summary.Cell>
+                      {summary.columns.map((category, index) => (
+                        <Table.Summary.Cell
+                          key={category.id}
+                          index={4 + index}
+                          align="center"
+                        >
+                          {formatNumber(
+                            summary.total.minutesByCategory[
+                              String(category.id)
+                            ] ?? 0,
+                          )}
+                        </Table.Summary.Cell>
+                      ))}
                       <Table.Summary.Cell
-                        key={category.id}
-                        index={4 + index}
+                        index={4 + summary.columns.length}
                         align="center"
                       >
-                        {formatNumber(
-                          summary.total.minutesByCategory[
-                            String(category.id)
-                          ] ?? 0,
-                        )}
+                        {formatNumber(summary.total.totalMinutes)}
                       </Table.Summary.Cell>
-                    ))}
-                    <Table.Summary.Cell
-                      index={4 + summary.columns.length}
-                      align="center"
-                    >
-                      {formatNumber(summary.total.totalMinutes)}
-                    </Table.Summary.Cell>
-                    <Table.Summary.Cell
-                      index={5 + summary.columns.length}
-                      align="center"
-                      className={
-                        summary.total.attendance?.isOverloaded
-                          ? "text-error"
-                          : undefined
-                      }
-                    >
-                      <Tooltip title={manpowerTooltip(summary.total)}>
-                        <span
-                          className="cursor-help rounded px-1.5 py-0.5"
-                          style={
-                            summary.total.attendance?.isOverloaded
-                              ? { background: token.colorErrorBg }
-                              : undefined
-                          }
-                        >
-                          {formatNumber(summary.total.manpower, 2)}
-                        </span>
-                      </Tooltip>
-                    </Table.Summary.Cell>
-                  </Table.Summary.Row>
-                </Table.Summary>
-              ) : null
-            }
-          />
+                      <Table.Summary.Cell
+                        index={5 + summary.columns.length}
+                        align="center"
+                        className={
+                          summary.total.attendance?.isOverloaded
+                            ? "text-error"
+                            : undefined
+                        }
+                      >
+                        <Tooltip title={manpowerTooltip(summary.total)}>
+                          <span
+                            className=" rounded px-1.5 py-0.5"
+                            style={
+                              summary.total.attendance?.isOverloaded
+                                ? { background: token.colorErrorBg }
+                                : undefined
+                            }
+                          >
+                            {formatNumber(summary.total.manpower, 2)}
+                          </span>
+                        </Tooltip>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell
+                        index={6 + summary.columns.length}
+                        align="center"
+                      >
+                        {formatSunday(summary.total.sundayManpower)}
+                      </Table.Summary.Cell>
+                    </Table.Summary.Row>
+                  </Table.Summary>
+                ) : null
+              }
+            />
+          </div>
+          {summary && hasSunday && <SundaySummaryTable summary={summary} />}
         </div>
         {summary && hasTotalRow && (
           <div className={isUnitView ? "w-full shrink-0" : "shrink-0 xl:w-96"}>

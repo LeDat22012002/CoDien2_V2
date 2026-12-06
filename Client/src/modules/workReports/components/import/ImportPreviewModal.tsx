@@ -25,8 +25,10 @@ import {
   Tabs,
   Tag,
   Tooltip,
+  Tour,
   Typography,
   type TableColumnsType,
+  type TourProps,
 } from "antd";
 import type { ColumnType } from "antd/es/table";
 import {
@@ -35,6 +37,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type HTMLAttributes,
   type ReactNode,
 } from "react";
 import { LoadingOverlay } from "@/shared/components/LoadingOverlay";
@@ -57,6 +60,12 @@ import {
   useValidateWorkReportPaste,
 } from "@/modules/workReports/hooks/useWorkReportQueries";
 import { PasteColumnStrip } from "@/modules/workReports/components/import/PasteColumnStrip";
+import {
+  toTourSteps,
+  useWorkReportGuide,
+  WORK_REPORT_GUIDES,
+} from "@/modules/workReports/components/guide/WorkReportGuide";
+import { GUIDE_TARGET } from "@/modules/workReports/constants/workReportGuides";
 import type {
   WorkCategory,
   WorkReportImportCounts,
@@ -81,17 +90,17 @@ const STATUS_META: Record<
 > = {
   NEW: {
     label: "Mới",
-    hint: "Hợp lệ: sẽ thêm khi Lưu.",
+    hint: "",
     icon: <CheckCircleFilled className="text-success" />,
   },
   UPDATE: {
     label: "Sửa",
-    hint: "Hợp lệ: ô nền xanh sẽ được lưu.",
+    hint: "",
     icon: <CheckCircleFilled className="text-success" />,
   },
   UNCHANGED: {
     label: "Không đổi",
-    hint: "Giống web: không cần lưu.",
+    hint: "",
     icon: <CheckCircleFilled className="text-success opacity-50" />,
   },
   ERROR: {
@@ -101,12 +110,12 @@ const STATUS_META: Record<
   },
   CONFLICT: {
     label: "Xung đột",
-    hint: "Web đã sửa sau khi tải file: giữ bản web, tích Ghi đè để lưu bản trong file.",
+    hint: "",
     icon: <ExclamationCircleFilled className="text-warning" />,
   },
   SKIPPED: {
     label: "Bỏ qua",
-    hint: "Không lưu dòng này.",
+    hint: "",
     icon: <MinusCircleFilled className="text-text-secondary" />,
   },
 };
@@ -565,10 +574,9 @@ const countText = (counts: WorkReportImportCounts) =>
  * khoảng cách giữa các thẻ nhỏ) — như chữ trong ô Excel.
  */
 const WORKER_SELECT_CLASS = [
-  "w-full",
-  "[&_.ant-select-selector]:px-0! [&_.ant-select-content]:px-0!",
-  "[&_.ant-select-selection-overflow]:flex-wrap [&_.ant-select-selection-overflow]:gap-y-0.5",
-  "[&_.ant-select-selection-overflow-item]:max-w-full",
+  "w-full px-0!",
+  "[&_.ant-select-content]:me-0!",
+  "[&_.ant-select-content-item]:max-w-full",
 ].join(" ");
 
 /** Ô chú thích màu (như ô Excel). */
@@ -710,6 +718,25 @@ export const ImportPreviewModal = ({
 }: ImportPreviewModalProps) => {
   const { modal } = App.useApp();
   const [data, setData] = useState(preview);
+  // Hướng dẫn "Nhập Excel" / "Dán từ Excel" phần 2 (sau phần 1): chờ bảng vẽ xong rồi chỉ vào cột Trạng thái…
+  const guide = useWorkReportGuide();
+  const guideKey = paste ? "paste-excel" : "import-excel";
+  const [guideSteps, setGuideSteps] = useState<TourProps["steps"]>();
+  const [guideStep, setGuideStep] = useState(0);
+  const startGuide = guide.previewPendingFor(guideKey);
+  useEffect(() => {
+    if (!startGuide) return;
+    // Dựng bước lúc mở (bỏ bước tùy chọn không có trên màn, vd dải chọn cột)
+    const timer = window.setTimeout(
+      () => setGuideSteps(toTourSteps(WORK_REPORT_GUIDES[guideKey].preview)),
+      500,
+    );
+    return () => window.clearTimeout(timer);
+  }, [startGuide, guideKey]);
+  const closeGuide = () => {
+    setGuideSteps(undefined);
+    guide.finishPreview();
+  };
   /** Đã sửa sau lần kiểm tra gần nhất (trạng thái / lỗi đang hiện có thể chưa đúng). */
   const [isDirty, setIsDirty] = useState(false);
   // Mặc định xem đủ sheet như file; "Thay đổi / lỗi" để rà nhanh
@@ -1257,6 +1284,10 @@ export const ImportPreviewModal = ({
     key: "status",
     width: 120,
     fixed: "right",
+    onHeaderCell: () =>
+      ({
+        "data-tour": GUIDE_TARGET.importStatus,
+      }) as HTMLAttributes<HTMLElement>,
     align: "center",
     render: (_, record) => {
       if (record.kind !== "data") return null;
@@ -1273,9 +1304,11 @@ export const ImportPreviewModal = ({
         <Space orientation="vertical" size={2} align="center">
           <span className="inline-flex items-center gap-1">
             <Tooltip
-              title={notes.map((note) => (
-                <div key={note}>{note}</div>
-              ))}
+              title={
+                notes.length > 0
+                  ? notes.map((note) => <div key={note}>{note}</div>)
+                  : undefined
+              }
             >
               <span
                 tabIndex={0}
@@ -1289,7 +1322,7 @@ export const ImportPreviewModal = ({
                 )}
               </span>
             </Tooltip>
-            {row.id == null && (
+            {row.id == null && !row.isDuplicate && !row.forceAdd && (
               <Popconfirm
                 title="Xóa dòng này khỏi lần nhập?"
                 description="Chỉ bỏ khỏi file đang nhập, không ảnh hưởng dữ liệu web."
@@ -1309,16 +1342,39 @@ export const ImportPreviewModal = ({
               </Popconfirm>
             )}
           </span>
-          {row.id != null && (
-            <Tooltip title="Không lưu dòng này (dữ liệu web giữ nguyên).">
+          {/* Dòng giống hệt web (nhập lại file cũ): tự bỏ qua, không cần tích gì */}
+          {row.autoMatched && row.status === "UNCHANGED" && (
+            <span className="text-xs text-text-secondary">Đã có trên web</span>
+          )}
+          {/* Bỏ qua chỉ có tác dụng với dòng Sửa (dòng có ID từ file mẫu); dòng tự ghép khác web chỉ có Ghi đè */}
+          {row.id != null &&
+            !row.autoMatched &&
+            (row.status === "UPDATE" || row.skip) && (
+              <Tooltip title="Không lưu dòng này (dữ liệu web giữ nguyên).">
+                <Checkbox
+                  checked={row.skip}
+                  disabled={isBusy}
+                  onChange={(event) =>
+                    patch(row.key, { skip: event.target.checked } as Partial<T>)
+                  }
+                >
+                  Bỏ qua
+                </Checkbox>
+              </Tooltip>
+            )}
+          {/* Nhập lại file cũ: dòng mới giống dòng đã có / đã xóa trên web bị bỏ qua; tích để vẫn thêm */}
+          {row.id == null && (row.isDuplicate || row.forceAdd) && (
+            <Tooltip title="">
               <Checkbox
-                checked={row.skip}
+                checked={!!row.forceAdd}
                 disabled={isBusy}
                 onChange={(event) =>
-                  patch(row.key, { skip: event.target.checked } as Partial<T>)
+                  patch(row.key, {
+                    forceAdd: event.target.checked,
+                  } as Partial<T>)
                 }
               >
-                Bỏ qua
+                Vẫn thêm
               </Checkbox>
             </Tooltip>
           )}
@@ -1496,6 +1552,7 @@ export const ImportPreviewModal = ({
           </Button>
           <Button
             type="primary"
+            data-tour={GUIDE_TARGET.importSave}
             onClick={confirmCommit}
             loading={commitMutation.isPending}
             disabled={!data.canCommit && !isDirty}
@@ -1543,6 +1600,7 @@ export const ImportPreviewModal = ({
           <Typography.Text
             type="secondary"
             className="flex flex-wrap gap-x-3 text-xs"
+            data-tour={GUIDE_TARGET.importLegend}
           >
             <LegendSwatch
               style={{ background: EXCEL_COLORS.computed }}
@@ -1559,16 +1617,24 @@ export const ImportPreviewModal = ({
             <span style={{ color: EXCEL_COLORS.red }}>Tên đỏ: người vắng</span>
           </Typography.Text>
         </div>
+        {/* Nhắc cách nhập (06/12/2026): file cũ / nhiều KS cùng 1 tổ/kíp */}
+        <Typography.Text type="secondary" className="text-xs">
+          {!paste && "Nên tải file mẫu mới ngay trước khi nhập. "}Ô (10) KTV để
+          trống = người nhập; dòng đã có của KTV khác được bỏ qua. Dòng giống
+          hệt web tự bỏ qua; dòng đã có mà sửa thì tích Ghi đè để lưu.
+        </Typography.Text>
         {paste?.warnings.map((warning) => (
           <Alert key={warning} type="warning" showIcon title={warning} />
         ))}
         {showColumnStrip && paste && (
-          <PasteColumnStrip
-            columns={paste.columns}
-            fields={paste.fields}
-            disabled={paste.remapping || isBusy}
-            onChange={paste.onRemap}
-          />
+          <div data-tour={GUIDE_TARGET.pasteColumns}>
+            <PasteColumnStrip
+              columns={paste.columns}
+              fields={paste.fields}
+              disabled={paste.remapping || isBusy}
+              onChange={paste.onRemap}
+            />
+          </div>
         )}
       </div>
       <Tabs
@@ -1581,6 +1647,14 @@ export const ImportPreviewModal = ({
         // Chỉ dựng bảng của tab đang mở (dữ liệu nằm ở state data, đổi tab không mất): chuyển tab nhanh, không trễ
         destroyOnHidden
         className={SHEET_TABS_CLASS}
+      />
+      <Tour
+        open={!!guideSteps}
+        current={guideStep}
+        onChange={setGuideStep}
+        onClose={closeGuide}
+        onFinish={closeGuide}
+        steps={guideSteps}
       />
     </Modal>
   );
