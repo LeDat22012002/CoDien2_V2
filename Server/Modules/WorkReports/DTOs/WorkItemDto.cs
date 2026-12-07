@@ -93,6 +93,9 @@ public class WorkReportItemDto : WorkItemDtoBase
     /// <summary>Việc phát sinh (không lấy từ kế hoạch): sửa / xóa được mọi cột.</summary>
     public bool IsUnplanned { get; set; }
 
+    /// <summary>Dòng từ kế hoạch đã sửa (3)–(10) ở báo cáo: không theo kế hoạch các cột này nữa (07/12/2026).</summary>
+    public bool IsPlanEdited { get; set; }
+
     /// <summary>(11) Giờ công kế hoạch.</summary>
     public decimal? PlannedMinutes { get; set; }
 

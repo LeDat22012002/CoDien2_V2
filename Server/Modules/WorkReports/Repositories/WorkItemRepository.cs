@@ -109,6 +109,22 @@ public class WorkReportItemRepository(AppDbContext dbContext)
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlySet<int>> GetDeletedPlanItemIdsAsync(
+        IReadOnlyCollection<int> formIds, CancellationToken cancellationToken)
+    {
+        if (formIds.Count == 0)
+        {
+            return new HashSet<int>();
+        }
+
+        var ids = await Items.AsNoTracking().IgnoreQueryFilters()
+            .Where(x => x.IsDeleted && x.PlanItemId != null && formIds.Contains(x.WeeklyFormId))
+            .Select(x => x.PlanItemId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        return ids.ToHashSet();
+    }
+
     public Task<WorkReportItem?> GetByPlanItemIdAsync(int planItemId, CancellationToken cancellationToken) =>
         // Kèm người thực hiện: HasReportData cần biết kỹ sư đã chọn lại người ở báo cáo chưa
         Items.AsNoTracking().Include(x => x.Workers).FirstOrDefaultAsync(x => x.PlanItemId == planItemId, cancellationToken);

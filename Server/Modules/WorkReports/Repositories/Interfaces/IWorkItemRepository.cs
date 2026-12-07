@@ -50,6 +50,11 @@ public interface IWorkReportItemRepository : IWorkItemRepository<WorkReportItem>
     Task<IReadOnlyList<WorkReportItem>> FindPlanLinkedByFormIdsAsync(
         IReadOnlyCollection<int> formIds, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Id dòng kế hoạch mà dòng báo cáo tương ứng đã bị xóa (xóa mềm) ở các form: đồng bộ không tạo lại (07/12/2026).
+    /// </summary>
+    Task<IReadOnlySet<int>> GetDeletedPlanItemIdsAsync(IReadOnlyCollection<int> formIds, CancellationToken cancellationToken);
+
     /// <summary>Không tracking: dòng báo cáo (chưa xóa) lấy từ dòng kế hoạch planItemId.</summary>
     Task<WorkReportItem?> GetByPlanItemIdAsync(int planItemId, CancellationToken cancellationToken);
 }

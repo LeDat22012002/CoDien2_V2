@@ -17,6 +17,8 @@ namespace Server.Modules.WorkReports.Services;
 /// - (15) GPLV, (16) 5S của kế hoạch là giá trị mặc định của báo cáo: chép lúc tạo; kế hoạch đổi thì báo cáo đổi theo
 ///   khi ô báo cáo chưa bị sửa (còn bằng giá trị đã chép lần trước: PlanWorkPermit / PlanFiveS).
 /// - Dòng kế hoạch đã xóa: dòng báo cáo chưa có số liệu thì xóa theo; đã có số liệu (dữ liệu cũ) thì thành việc phát sinh.
+/// - 07/12/2026: dòng báo cáo đã sửa (3)–(10) (IsPlanEdited) chỉ còn theo kế hoạch (11) giờ KH, GPLV / 5S mặc định; mã báo
+///   cáo cấp như việc phát sinh. Dòng báo cáo người dùng đã xóa thì không tạo lại (kế hoạch giữ nguyên).
 /// - Vật tư kế hoạch: chép vật tư còn thiếu, cập nhật số lượng KH; vật tư kế hoạch đã xóa thì bỏ (đã nhập SL thực tế →
 ///   thành vật tư phát sinh).
 /// Gọi khi mở lưới / tổng hợp báo cáo và sau mỗi lần ghi kế hoạch. Chỉ ghi khi có khác biệt (không đổi rowVersion vô ích).
@@ -77,7 +79,7 @@ public class WorkReportPlanSync(
     /// <summary>
     /// Dòng báo cáo đã có số liệu nhập ở báo cáo. GPLV / 5S chép từ kế hoạch mà chưa sửa ở báo cáo không tính.
     /// </summary>
-    public static bool HasReportData(WorkReportItem item) => HasEnteredResult(item);
+    public static bool HasReportData(WorkReportItem item) => HasEnteredResult(item) || item.IsPlanEdited;
 
     /// <summary>
     /// Đã nhập phần thực hiện (9) (chọn lại người), (12)(14)–(17) ở báo cáo. GPLV / 5S còn bằng giá trị chép từ kế hoạch
@@ -197,6 +199,8 @@ public class WorkReportPlanSync(
         var planMaterials = await planMaterialRepository.GetByFormIdsAsync(formIds, cancellationToken);
         var reportMaterials = (await reportMaterialRepository.FindPlanLinkedByFormIdsAsync(formIds, cancellationToken)).ToList();
         var absentWorkers = await LoadAbsentWorkersAsync(forms, planItems, cancellationToken);
+        // Dòng báo cáo người dùng đã xóa (07/12/2026): không tạo lại
+        var deletedPlanIds = await reportItemRepository.GetDeletedPlanItemIdsAsync(formIds, cancellationToken);
 
         var changed = new HashSet<int>();
         var needCode = new List<WorkReportItem>();
@@ -212,6 +216,11 @@ public class WorkReportPlanSync(
         {
             if (!reportByPlan.TryGetValue(plan.Id, out var report))
             {
+                if (deletedPlanIds.Contains(plan.Id))
+                {
+                    continue;
+                }
+
                 report = new WorkReportItem
                 {
                     WeeklyFormId = plan.WeeklyFormId,
@@ -243,8 +252,9 @@ public class WorkReportPlanSync(
         {
             if (HasReportData(orphan))
             {
-                // Dữ liệu cũ (kế hoạch bị xóa sau khi đã nhập báo cáo): giữ lại thành việc phát sinh
+                // Dữ liệu cũ (kế hoạch bị xóa sau khi đã nhập / sửa báo cáo): giữ lại thành việc phát sinh
                 orphan.PlanItemId = null;
+                orphan.IsPlanEdited = false;
             }
             else
             {
@@ -381,7 +391,7 @@ public class WorkReportPlanSync(
         var categoryChanged = needCode.Where(x => !string.IsNullOrEmpty(x.Code)).ToHashSet();
         var newCodeGroups = new List<List<WorkReportItem>>();
         foreach (var formReports in reports
-                     .Where(x => !x.IsDeleted && x.PlanItemId is { } planId && planById.ContainsKey(planId))
+                     .Where(x => !x.IsDeleted && !x.IsPlanEdited && x.PlanItemId is { } planId && planById.ContainsKey(planId))
                      .GroupBy(x => x.WeeklyFormId))
         {
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -481,14 +491,6 @@ public class WorkReportPlanSync(
             }
         }
 
-        Set(report.WorkCategoryId, plan.WorkCategoryId, v => report.WorkCategoryId = v);
-        Set(report.EquipmentId, plan.EquipmentId, v => report.EquipmentId = v);
-        Set(report.EquipmentCode, plan.EquipmentCode, v => report.EquipmentCode = v);
-        Set(report.EquipmentName, plan.EquipmentName, v => report.EquipmentName = v);
-        Set(report.Description, plan.Description, v => report.Description = v);
-        Set(report.StartDate, plan.StartDate, v => report.StartDate = v);
-        Set(report.EndDate, plan.EndDate, v => report.EndDate = v);
-        Set(report.IsWholeUnit, plan.IsWholeUnit, v => report.IsWholeUnit = v);
         Set(report.PlannedMinutes, plan.PlannedMinutes, v => report.PlannedMinutes = v);
 
         // (15) GPLV, (16) 5S: giá trị mặc định từ kế hoạch; ô báo cáo đã sửa (khác giá trị chép lần trước) thì giữ
@@ -504,6 +506,21 @@ public class WorkReportPlanSync(
 
         Set(report.PlanWorkPermit, plan.WorkPermit, v => report.PlanWorkPermit = v);
         Set(report.PlanFiveS, plan.FiveS, v => report.PlanFiveS = v);
+
+        // Đã sửa (3)–(10) ở báo cáo (07/12/2026): các cột này thuộc báo cáo, không chép lại từ kế hoạch
+        if (report.IsPlanEdited)
+        {
+            return changed;
+        }
+
+        Set(report.WorkCategoryId, plan.WorkCategoryId, v => report.WorkCategoryId = v);
+        Set(report.EquipmentId, plan.EquipmentId, v => report.EquipmentId = v);
+        Set(report.EquipmentCode, plan.EquipmentCode, v => report.EquipmentCode = v);
+        Set(report.EquipmentName, plan.EquipmentName, v => report.EquipmentName = v);
+        Set(report.Description, plan.Description, v => report.Description = v);
+        Set(report.StartDate, plan.StartDate, v => report.StartDate = v);
+        Set(report.EndDate, plan.EndDate, v => report.EndDate = v);
+        Set(report.IsWholeUnit, plan.IsWholeUnit, v => report.IsWholeUnit = v);
 
         if (!report.WholeGroups.Select(x => (x.OrgUnitId, x.Name))
                 .SequenceEqual(plan.WholeGroups.Select(x => (x.OrgUnitId, x.Name))))

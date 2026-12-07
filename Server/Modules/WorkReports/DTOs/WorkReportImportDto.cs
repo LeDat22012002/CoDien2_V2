@@ -24,6 +24,13 @@ public class WorkReportImportDataDto
     public int WeekId { get; set; }
     public string Phase { get; set; } = string.Empty;
     public string? FileName { get; set; }
+
+    /// <summary>
+    /// File mẫu của tuần khác (vd "Tuần 49 (30/11 – 06/12/2026)"): mọi dòng nhập như dòng mới vào tuần đang chọn, dòng
+    /// ngoài tuần báo lỗi và không lưu. Null = file đúng tuần. Client gửi lại nguyên khi kiểm tra lại.
+    /// </summary>
+    public string? SourceWeekLabel { get; set; }
+
     public List<WorkReportImportItemRow> Items { get; set; } = [];
     public List<WorkReportImportMaterialRow> Materials { get; set; } = [];
 }

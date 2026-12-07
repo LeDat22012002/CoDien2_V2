@@ -114,11 +114,15 @@ public class WorkWeekService(
         var tree = await orgTreeProvider.GetAsync(cancellationToken);
         var previous = weeks[previousMonday];
 
-        // Sáng thứ 2 trước hạn: báo cáo tuần trước còn mở, kế hoạch đang lập là tuần này
-        var (_, previousReportDeadline) = GetEffectiveDeadlines(previous, workshopId);
-        var isPreviousReportOpen = now <= previousReportDeadline;
-        var reportWeek = isPreviousReportOpen ? previous : weeks[currentMonday];
-        var planWeek = isPreviousReportOpen ? weeks[currentMonday] : weeks[currentMonday.AddDays(7)];
+        var current = weeks[currentMonday];
+
+        // Mặc định tuần mới nhất đã mở báo cáo: báo cáo tuần này mở (kế hoạch tuần này đến hạn) thì hiện tuần này,
+        // kể cả khi báo cáo tuần trước còn mở để chốt muộn (người dùng tự chọn tuần trước).
+        // Chưa mở (T2 trước hạn kế hoạch tuần này) thì vẫn là tuần trước, kế hoạch đang lập là tuần này.
+        var (currentPlanDeadline, _) = GetEffectiveDeadlines(current, workshopId);
+        var isCurrentReportOpen = now > WeeklyFormRules.ReportOpensAt(currentPlanDeadline);
+        var reportWeek = isCurrentReportOpen ? current : previous;
+        var planWeek = isCurrentReportOpen ? weeks[currentMonday.AddDays(7)] : current;
 
         return new WorkingWeeksDto
         {

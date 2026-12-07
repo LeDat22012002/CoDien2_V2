@@ -24,6 +24,7 @@ import { useSearchParams } from "react-router";
 import { ErrorState } from "@/shared/components/ErrorState";
 import { ExportExcelButton } from "@/modules/workReports/components/ExportExcelButton";
 import { ImportExcelButton } from "@/modules/workReports/components/ImportExcelButton";
+import { KipShiftReminder } from "./KipShiftReminder";
 import {
   WorkReportGuideButton,
   WorkReportGuideProvider,
@@ -781,6 +782,13 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
           />
         </div>
       </div>
+      {mode !== "factory" && (
+        <KipShiftReminder
+          workshopId={gridQuery.data?.workshopId}
+          phase={gridQuery.data?.phase}
+          forms={gridQuery.data?.forms}
+        />
+      )}
     </WorkReportGuideProvider>
   );
 };

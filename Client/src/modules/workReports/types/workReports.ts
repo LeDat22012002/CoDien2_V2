@@ -325,10 +325,12 @@ export interface WorkReportItem extends WorkItemBase {
   /** Mã công việc của dòng kế hoạch gốc (báo cáo đánh mã riêng; để đối chiếu). */
   planCode?: string | null;
   /**
-   * Việc phát sinh: sửa / xóa mọi cột. Dòng từ kế hoạch: chỉ nhập (9) (đúng số người kế hoạch; "Cả tổ" theo kế hoạch)
-   * và (12)–(18), không xóa. Việc không làm: để trống (12), ghi lý do ở (17).
+   * Việc phát sinh: sửa / xóa mọi cột. Dòng từ kế hoạch (07/12/2026): sửa / xóa như việc phát sinh, trừ mã (4) và
+   * (11) giờ KH theo kế hoạch; kế hoạch giữ nguyên.
    */
   isUnplanned: boolean;
+  /** Dòng từ kế hoạch đã sửa (3)–(10) ở báo cáo: không theo kế hoạch các cột này nữa (07/12/2026). */
+  isPlanEdited?: boolean;
   /** (11) Giờ KH. */
   plannedMinutes?: number | null;
   /** (12) null = chưa nhập (chưa tính giờ công). */
@@ -756,6 +758,8 @@ export interface WorkReportImportData {
   weekId: number;
   phase: WorkReportPhase;
   fileName?: string | null;
+  /** File mẫu của tuần khác (vd "Tuần 49 (30/11 – 06/12/2026)"): mọi dòng là dòng mới, dòng ngoài tuần không lưu. */
+  sourceWeekLabel?: string | null;
   items: WorkReportImportItemRow[];
   materials: WorkReportImportMaterialRow[];
 }

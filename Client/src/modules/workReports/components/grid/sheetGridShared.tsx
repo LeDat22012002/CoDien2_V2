@@ -230,7 +230,7 @@ export const lastEditText = (item: {
   updatedByName?: string | null;
 }) =>
   item.updatedAt
-    ? `Sửa lần cuối: ${item.updatedByName ?? item.updatedBy ?? "không rõ"} · ${formatUtcDateTime(item.updatedAt)}`
+    ? `Sửa lần cuối: ${formatUtcDateTime(item.updatedAt)}`
     : undefined;
 
 /** Nhãn "Cả tổ" của dòng: cả đơn vị hoặc "Cả tổ Lò cao 1, 2, Cả tổ Lò cao 3, 4". */
@@ -345,12 +345,12 @@ const renderWorkers = (
   if (!item) return null;
   const names = item.workers.map((worker) => worker.displayName);
   const required = item.requiredWorkerCount;
+  // Chưa nhập người: để trống
+  if (!item.isWholeUnit && item.workers.length === 0) return "-";
   if (!item.isWholeUnit && required && item.workers.length !== required) {
     return (
       <span className="font-medium text-error">
-        {item.workers.length === 0
-          ? `Chọn ${required} người`
-          : `${names.join(", ")} (cần ${required} người)`}
+        {`${names.join(", ")} (cần ${required} người)`}
       </span>
     );
   }

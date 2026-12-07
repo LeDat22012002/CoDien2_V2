@@ -174,10 +174,18 @@ public class WorkReportService(
         var (item, context) = await LoadForChangeAsync(id, request.RowVersion, cancellationToken);
         Normalize(request);
         var isUnplanned = item.PlanItemId is null;
+        // Dòng từ kế hoạch sửa (3)–(10) như việc phát sinh (07/12/2026): đã sửa trước đó, hoặc lần này đổi nội dung
+        var editsPlanRow = !isUnplanned && (item.IsPlanEdited || ChangesPlanContent(item, request));
         WorkCategory? newCategory = null;
-        if (isUnplanned)
+        if (isUnplanned || editsPlanRow)
         {
-            WorkItemRequestValidator.ValidateReport(request, context.Week, context.Form.LaborType, isUnplanned: true);
+            if (editsPlanRow)
+            {
+                // (11) giờ KH luôn theo kế hoạch
+                request.PlannedMinutes = item.PlannedMinutes;
+            }
+
+            WorkItemRequestValidator.ValidateReport(request, context.Week, context.Form.LaborType, isUnplanned: isUnplanned);
             if (request.WorkCategoryId != item.WorkCategoryId)
             {
                 newCategory = await support.GetUsableCategoryAsync(
@@ -195,6 +203,10 @@ public class WorkReportService(
             item.Engineers = engineers;
             item.WholeGroups = wholeGroups;
             item.SortOrder = request.SortOrder ?? item.SortOrder;
+            if (editsPlanRow)
+            {
+                item.IsPlanEdited = true;
+            }
         }
         else
         {
@@ -214,7 +226,8 @@ public class WorkReportService(
         }
 
         ApplyResultFields(item, request);
-        await SaveChangeAsync(item, context, request.RowVersion, newCategory, isUnplanned ? request.Code : null, cancellationToken);
+        await SaveChangeAsync(
+            item, context, request.RowVersion, newCategory, isUnplanned || editsPlanRow ? request.Code : null, cancellationToken);
         return await ToDtoAsync(item, cancellationToken);
     }
 
@@ -223,11 +236,7 @@ public class WorkReportService(
         var item = await itemRepository.FindByIdAsync(id, cancellationToken)
             ?? throw new NotFoundException(NotFoundMessage);
         var context = await formService.GetContextAsync(item.WeeklyFormId, Phase, WorkItemAction.Delete, cancellationToken);
-        if (item.PlanItemId is not null)
-        {
-            throw new BusinessException("Không xóa được việc trong kế hoạch. Việc không thực hiện thì để trống giờ thực tế (12) và ghi lý do ở Diễn giải (17).");
-        }
-
+        // Dòng từ kế hoạch xóa được (07/12/2026): kế hoạch giữ nguyên, đồng bộ không tạo lại dòng đã xóa
         await support.EnsureRowEngineerAsync(context, item.Engineers, WorkItemAction.Delete, cancellationToken);
 
         foreach (var material in await materialRepository.FindByItemIdsAsync([id], cancellationToken))
@@ -260,7 +269,8 @@ public class WorkReportService(
 
     /// <summary>
     /// Lưu dòng đã sửa, báo trang đang xem tải lại. Việc phát sinh (<paramref name="code"/> khác null hoặc đổi đầu mục):
-    /// mã (4) giữ / dùng chung mã đang có / đổi đầu mục → cấp mã mới. Dòng từ kế hoạch: mã theo kế hoạch, không đổi.
+    /// mã (4) giữ / dùng chung mã đang có / đổi đầu mục → cấp mã mới. Dòng từ kế hoạch chưa sửa: mã theo kế hoạch, không
+    /// đổi; đã sửa (3)–(10) (IsPlanEdited): như việc phát sinh.
     /// </summary>
     private async Task SaveChangeAsync(
         WorkReportItem item,
@@ -273,7 +283,7 @@ public class WorkReportService(
         itemRepository.PrepareConcurrentUpdate(item, WorkItemSupport.ParseRowVersion(rowVersion));
         try
         {
-            if (item.PlanItemId is not null)
+            if (item.PlanItemId is not null && !item.IsPlanEdited)
             {
                 await unitOfWork.SaveChangesAsync(cancellationToken);
             }
@@ -297,6 +307,44 @@ public class WorkReportService(
         }
 
         await notifier.FormChangedAsync(context.Form, Phase);
+    }
+
+    /// <summary>
+    /// Dòng từ kế hoạch: yêu cầu sửa có đổi (3)–(10) so với dòng hiện tại không (đầu mục, thiết bị, hạng mục, ngày, "Cả tổ",
+    /// tổ "Cả tổ", KTV, số người khác số người kế hoạch). Chỉ đổi tên người đúng số người kế hoạch thì không tính (như cũ).
+    /// </summary>
+    private static bool ChangesPlanContent(WorkReportItem item, ReportItemRequest request)
+    {
+        static bool SameText(string? a, string? b) =>
+            string.Equals(TextNormalizer.TrimToNull(a), TextNormalizer.TrimToNull(b), StringComparison.OrdinalIgnoreCase);
+
+        if (request.WorkCategoryId != item.WorkCategoryId
+            || !SameText(request.EquipmentCode, item.EquipmentCode)
+            || (request.EquipmentName is not null && !SameText(request.EquipmentName, item.EquipmentName))
+            || !string.Equals(request.Description?.Trim(), item.Description?.Trim(), StringComparison.Ordinal)
+            || request.StartDate != item.StartDate
+            || (request.EndDate ?? request.StartDate) != item.EndDate
+            || request.IsWholeUnit != item.IsWholeUnit)
+        {
+            return true;
+        }
+
+        if (request.IsWholeUnit)
+        {
+            var groups = (request.WholeGroupOrgUnitIds ?? []).Order().ToList();
+            if (!groups.SequenceEqual(item.WholeGroups.Select(x => x.OrgUnitId).Order()))
+            {
+                return true;
+            }
+        }
+        else if (WorkItemMapper.RequiredWorkerCount(item) is { } required && request.Workers.Count != required)
+        {
+            return true;
+        }
+
+        return request.EngineerIds is { } engineerIds
+               && item.Engineers.Count > 0
+               && !engineerIds.Order().SequenceEqual(item.Engineers.Select(x => x.EmployeeId).Order());
     }
 
     /// <summary>Báo cáo: người thực hiện chọn lẻ (không "Cả tổ") không được vắng ngày làm của dòng.</summary>

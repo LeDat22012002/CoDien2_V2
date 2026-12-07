@@ -2,13 +2,20 @@ namespace Server.Modules.WorkReports.Entities;
 
 /// <summary>
 /// Dòng báo cáo tuần. Dòng kế hoạch tự đồng bộ sang báo cáo khi báo cáo mở (<c>WorkReportPlanSync</c>): cột (1)–(11) theo
-/// kế hoạch, chỉ nhập (9) người thực hiện (đúng số người kế hoạch) và (12)–(18), không xóa; việc không làm thì ghi lý do
-/// ở (17) Diễn giải, để trống (12) (bỏ chức năng Hủy 01/12/2026). Việc phát sinh (PlanItemId null) thêm/sửa/xóa tự do.
+/// kế hoạch, kỹ sư nhập (9) và (12)–(18). Từ 07/12/2026 dòng từ kế hoạch sửa (3)–(10) / xóa được như việc phát sinh
+/// (kế hoạch giữ nguyên): đã sửa thì <see cref="IsPlanEdited"/>, đã xóa thì đồng bộ không tạo lại. (11) luôn theo kế hoạch.
+/// Việc phát sinh (PlanItemId null) thêm/sửa/xóa tự do.
 /// </summary>
 public class WorkReportItem : WorkItemBase<WorkReportItemWorker>
 {
     /// <summary>Dòng kế hoạch gốc; null = việc phát sinh (không có trong kế hoạch).</summary>
     public int? PlanItemId { get; set; }
+
+    /// <summary>
+    /// Dòng từ kế hoạch đã sửa (3)–(10) ở báo cáo (07/12/2026): đồng bộ không chép (3)–(10) từ kế hoạch nữa (chỉ (11) giờ KH,
+    /// GPLV / 5S mặc định); mã báo cáo cấp như việc phát sinh. Vẫn giữ PlanItemId (tính là việc theo kế hoạch).
+    /// </summary>
+    public bool IsPlanEdited { get; set; }
 
     /// <summary>(11) Giờ công kế hoạch: dòng từ kế hoạch = bản chụp của kế hoạch; việc phát sinh = người nhập tự điền.</summary>
     public decimal? PlannedMinutes { get; set; }

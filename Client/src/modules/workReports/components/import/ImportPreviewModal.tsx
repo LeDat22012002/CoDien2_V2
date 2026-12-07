@@ -762,7 +762,11 @@ export const ImportPreviewModal = ({
       validate(data)
         .then((result) => {
           if (version !== editVersionRef.current) return;
-          setData((current) => ({ ...result, fileName: current.fileName }));
+          setData((current) => ({
+            ...result,
+            fileName: current.fileName,
+            sourceWeekLabel: current.sourceWeekLabel,
+          }));
           setIsDirty(false);
         })
         .catch((error: unknown) => {
@@ -1623,6 +1627,14 @@ export const ImportPreviewModal = ({
           trống = người nhập; dòng đã có của KTV khác được bỏ qua. Dòng giống
           hệt web tự bỏ qua; dòng đã có mà sửa thì tích Ghi đè để lưu.
         </Typography.Text>
+        {/* 1 file dùng nhiều tuần (07/12/2026): file mẫu của tuần khác */}
+        {data.sourceWeekLabel && (
+          <Alert
+            type="info"
+            showIcon
+            title={`File của ${data.sourceWeekLabel}, đang nhập vào ${data.weekText || data.weekLabel}: mọi dòng được thêm mới. Dòng ngày ngoài tuần / tổ không có ở tuần này báo lỗi, khi lưu tự bỏ qua (hoặc bấm xóa dòng).`}
+          />
+        )}
         {paste?.warnings.map((warning) => (
           <Alert key={warning} type="warning" showIcon title={warning} />
         ))}

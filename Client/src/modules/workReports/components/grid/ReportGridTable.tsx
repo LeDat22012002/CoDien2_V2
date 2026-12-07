@@ -216,9 +216,6 @@ export const ReportGridTable = ({
 
   const canEditAny = forms.some((form) => form.canEditNow);
 
-  /** Dòng từ kế hoạch đang sửa: cột (1)–(11) chỉ xem, trừ (9) (đổi người, không "Cả tổ"). */
-  const isPlanRow = (row: Row) => row.kind === "item" && !row.item.isUnplanned;
-
   useEffect(() => {
     const field = pendingFocusRef.current;
     if (!field || !editor.editing) return;
@@ -430,7 +427,10 @@ export const ReportGridTable = ({
   const confirmDelete = (item: WorkReportItem) =>
     modal.confirm({
       title: `Xóa dòng báo cáo ${item.code}?`,
-      content: "Vật tư báo cáo gắn với dòng này cũng bị xóa.",
+      // Dòng từ kế hoạch (07/12/2026): xóa ở báo cáo, kế hoạch giữ nguyên, không tự thêm lại
+      content: item.isUnplanned
+        ? "Vật tư báo cáo gắn với dòng này cũng bị xóa."
+        : "Dòng lấy từ kế hoạch: chỉ xóa ở báo cáo (kế hoạch giữ nguyên, không tự thêm lại). Vật tư báo cáo gắn với dòng này cũng bị xóa.",
       okText: "Xóa",
       okButtonProps: { danger: true },
       cancelText: "Hủy",
@@ -526,7 +526,9 @@ export const ReportGridTable = ({
       const unplannedText =
         row.kind === "item" && row.item.isUnplanned
           ? "Việc phát sinh (không có trong kế hoạch)"
-          : undefined;
+          : row.kind === "item" && row.item.isPlanEdited
+            ? "Đã sửa so với kế hoạch (kế hoạch giữ nguyên)"
+            : undefined;
       const editText =
         row.kind === "item" && item ? lastEditText(item) : undefined;
       return (
@@ -565,12 +567,7 @@ export const ReportGridTable = ({
     rowForm,
     editingWorkers: editingItem?.workers,
     editingWholeGroups: editingItem?.wholeGroups,
-    isLeadingLocked: isPlanRow,
-    // Dòng từ kế hoạch (không "Cả tổ"): (9) đổi người được, đúng số người kế hoạch
-    workersEditOf: (row: Row) =>
-      row.kind === "item" && !row.item.isUnplanned && !row.item.isWholeUnit
-        ? { required: row.item.requiredWorkerCount }
-        : undefined,
+    // Dòng từ kế hoạch sửa (3)–(10) như việc phát sinh (07/12/2026); (11) giờ KH theo kế hoạch (ô riêng bên dưới)
     renderFillable: (
       row: Row,
       field: keyof RowFormValues,
@@ -849,13 +846,12 @@ export const ReportGridTable = ({
                 );
               const item = reportItemOf(row);
               if (!item || row.kind === "section") return null;
-              // Dòng từ kế hoạch: không xóa (việc không làm: để trống (12), ghi lý do ở (17))
+              // Dòng từ kế hoạch sửa / xóa được như việc phát sinh (07/12/2026), kế hoạch giữ nguyên
               const canChange = editor.canUpdateItem(row.form, item);
               return (
                 <ItemActions
                   code={item.code}
-                  // Dòng từ kế hoạch chưa nhập: bấm thẳng vào ô để nhập, chưa hiện nút sửa
-                  canUpdate={canChange && (item.isUnplanned || isFilled(item))}
+                  canUpdate={canChange}
                   canDelete={
                     item.isUnplanned && editor.canDeleteItem(row.form, item)
                   }

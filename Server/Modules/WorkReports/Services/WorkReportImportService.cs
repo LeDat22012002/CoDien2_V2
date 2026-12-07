@@ -141,11 +141,19 @@ public class WorkReportImportService(
 
         buffer.Position = 0;
         var content = WorkReportImportReader.Read(buffer);
-        if (content.WorkshopId != request.WorkshopId || content.WeekId != request.WeekId || content.Phase != phase)
+        if (content.WorkshopId != request.WorkshopId || content.Phase != phase)
         {
             throw new BusinessException(
-                "File mẫu là của xưởng / tuần / giai đoạn khác với đang chọn trên web. Hãy chọn đúng xưởng, tuần, giai đoạn của file " +
+                "File mẫu là của xưởng / giai đoạn khác với đang chọn trên web. Hãy chọn đúng xưởng, giai đoạn của file " +
                 "(hoặc tải file mẫu mới).");
+        }
+
+        // 1 file dùng nhiều tuần (07/12/2026): file của tuần khác (cùng xưởng, giai đoạn) → nhập vào tuần đang chọn
+        var sheets = content.Sheets;
+        string? sourceWeekLabel = null;
+        if (content.WeekId != request.WeekId)
+        {
+            (sheets, sourceWeekLabel) = await RebaseToWeekAsync(content, request.WeekId, phase, cancellationToken);
         }
 
         var data = new WorkReportImportDataDto
@@ -154,10 +162,61 @@ public class WorkReportImportService(
             WeekId = request.WeekId,
             Phase = phase,
             FileName = file.FileName,
+            SourceWeekLabel = sourceWeekLabel,
             Items = content.Items,
             Materials = content.Materials,
         };
-        return (await EvaluateAsync(data, content.Sheets, cancellationToken)).Preview;
+        return (await EvaluateAsync(data, sheets, cancellationToken)).Preview;
+    }
+
+    /// <summary>
+    /// File mẫu của tuần khác (07/12/2026): người dùng giữ 1 file, thêm dòng / sửa ngày rồi nhập mỗi tuần.
+    /// - Tổ/kíp: form của file (tuần cũ) → form cùng tổ/kíp ở tuần đang chọn (theo UnitId). Tổ/kíp không còn ở tuần này
+    ///   giữ form cũ → màn xem trước báo "Không xem được", dòng của nó không lưu.
+    /// - Bỏ ID / RowVersion ẩn: mọi dòng là dòng mới (không sửa nhầm dòng của tuần cũ). Dòng đã có trên web tuần này
+    ///   vẫn tự ghép theo nội dung (đầu mục + hạng mục + thiết bị + ngày) nên nhập lại không nhân đôi.
+    /// - Ngày ngoài tuần đang chọn (dòng của tuần cũ còn trong file): báo lỗi ở dòng, khi lưu bỏ qua (như mọi dòng lỗi).
+    /// </summary>
+    private async Task<(IReadOnlyList<WorkReportImportSheet> Sheets, string SourceWeekLabel)> RebaseToWeekAsync(
+        WorkReportImportFile content, int weekId, string phase, CancellationToken cancellationToken)
+    {
+        var sourceWeek = await weekRepository.GetByIdAsync(content.WeekId, cancellationToken);
+        var sourceWeekLabel = sourceWeek is null
+            ? "tuần khác"
+            : $"Tuần {sourceWeek.IsoWeek:D2} ({sourceWeek.StartDate:dd/MM} – {sourceWeek.EndDate:dd/MM/yyyy})";
+
+        // Mở lưới tuần đang chọn: tạo form còn thiếu, lấy form theo tổ/kíp
+        var gridRequest = new WorkReportGridRequest { WorkshopId = content.WorkshopId, WeekId = weekId };
+        var targetForms = phase == WorkReportPhases.Plan
+            ? (await planService.GetGridAsync(gridRequest, cancellationToken)).Forms.Select(x => (x.UnitId, x.FormId))
+            : (await reportService.GetGridAsync(gridRequest, cancellationToken)).Forms.Select(x => (x.UnitId, x.FormId));
+        var formByUnit = targetForms
+            .GroupBy(x => x.UnitId)
+            .ToDictionary(g => g.Key, g => g.First().FormId);
+        var formMap = content.Sheets
+            .Where(x => formByUnit.ContainsKey(x.UnitId))
+            .GroupBy(x => x.FormId)
+            .ToDictionary(g => g.Key, g => formByUnit[g.First().UnitId]);
+        int Map(int formId) => formMap.GetValueOrDefault(formId, formId);
+
+        foreach (var row in content.Items)
+        {
+            row.FormId = Map(row.FormId);
+            row.Id = null;
+            row.RowVersion = null;
+        }
+
+        foreach (var row in content.Materials)
+        {
+            row.FormId = Map(row.FormId);
+            row.Id = null;
+            row.RowVersion = null;
+        }
+
+        var sheets = content.Sheets
+            .Select(x => x with { FormId = Map(x.FormId) })
+            .ToList();
+        return (sheets, sourceWeekLabel);
     }
 
     public async Task<WorkReportImportPreviewDto> ValidateAsync(
@@ -846,6 +905,7 @@ public class WorkReportImportService(
             WeekId = data.WeekId,
             Phase = phase,
             FileName = data.FileName,
+            SourceWeekLabel = data.SourceWeekLabel,
             WorkshopName = workshopName,
             WeekLabel = $"Tuần {weekDto.IsoWeek:D2} · Tháng {weekDto.LabelMonth:D2}/{weekDto.LabelYear} " +
                         $"({weekDto.StartDate:dd/MM} – {weekDto.EndDate:dd/MM/yyyy})",
@@ -927,12 +987,20 @@ public class WorkReportImportService(
             return null;
         }
 
+        if (live.Count > 0 && free.Count == 0)
+        {
+            // Copy trùng trong file: dòng web đã được dòng khác trong file ghép → coi như đã có, bỏ qua (không cho thêm)
+            handled = true;
+            row.AutoMatched = true;
+            row.Status = WorkReportImportStatuses.Unchanged;
+            row.Message = $"Đã có trên web ({live[0].Code}), dòng copy trùng trong file.";
+            return null;
+        }
+
         string? reason = null;
         if (live.Count > 0)
         {
-            reason = live.Count > 1
-                ? $"Trùng {live.Count} dòng trên web ({string.Join(", ", live.Select(x => x.Code))})."
-                : $"Trùng dòng {live[0].Code} (đã có dòng khác trong file).";
+            reason = $"Trùng {live.Count} dòng trên web ({string.Join(", ", live.Select(x => x.Code))}).";
         }
         else if (matcher.DeletedItems.TryGetValue(row.FormId, out var deleted) && deleted[key].FirstOrDefault() is { } removed)
         {
@@ -955,8 +1023,14 @@ public class WorkReportImportService(
     /// Cột (3)–(11) của dòng báo cáo lấy từ kế hoạch: theo kế hoạch, bỏ qua khi nhập. (9) đổi người được (đúng số người
     /// kế hoạch); "Cả tổ" thì (9) cũng theo kế hoạch.
     /// </summary>
-    private static readonly string[] PlanRowLockedFields =
-        ["categoryCode", "code", "equipment", "description", "dates", "workerCount", "engineers", "plannedMinutes"];
+    /// <summary>
+    /// Dòng báo cáo lấy từ kế hoạch: sửa (3)–(10) được như việc phát sinh (07/12/2026); mã và (11) giờ KH theo kế hoạch.
+    /// </summary>
+    private static readonly string[] PlanRowLockedFields = ["code", "plannedMinutes"];
+
+    /// <summary>Cột (3)–(10) của dòng từ kế hoạch: đổi ô nào thì dòng thành "đã sửa so với kế hoạch".</summary>
+    private static readonly string[] PlanContentFields =
+        ["categoryCode", "equipment", "description", "dates", "workerCount", "engineers"];
 
     private static ItemAction? EvaluateItem(WorkReportImportItemRow row, Lookup lookup)
     {
@@ -1072,10 +1146,6 @@ public class WorkReportImportService(
         var isPlanRow = report is { IsUnplanned: false };
         row.WebValues = WebValues(web, state.Form);
         row.LockedFields = isPlanRow ? [.. PlanRowLockedFields] : ["code"];
-        if (report is { IsUnplanned: false, IsWholeUnit: true })
-        {
-            row.LockedFields.Add("workers");
-        }
 
         // Ô khác web (ô trống = giữ web; ô chỉ xem bị bỏ qua)
         var ignoredLocked = false;
@@ -1104,7 +1174,7 @@ public class WorkReportImportService(
         if (ignoredLocked)
         {
             row.Warnings.Add(isPlanRow
-                ? "Dòng theo kế hoạch: chỉ nhận (9), (12)–(18), cột khác bỏ qua."
+                ? "Dòng theo kế hoạch: mã (4) và giờ KH (11) theo kế hoạch, ô khác ở 2 cột này bỏ qua."
                 : "Không đổi được mã công việc.");
         }
 
@@ -1179,11 +1249,6 @@ public class WorkReportImportService(
         {
             (request.Workers, request.IsWholeUnit, request.WholeGroupOrgUnitIds, workerCount) =
                 ResolveWorkers(row.Workers, state, row, errors);
-            if (isPlanRow && request.IsWholeUnit)
-            {
-                // Dòng từ kế hoạch: không đổi thành "Cả tổ" (số người theo kế hoạch)
-                errors["workers"] = [$"Ghi đúng {report!.RequiredWorkerCount ?? web.WorkerCount} người theo kế hoạch, không ghi \"Cả tổ\"."];
-            }
         }
         else
         {
@@ -1225,7 +1290,14 @@ public class WorkReportImportService(
             reportRequest.PlannedMinutes = report!.PlannedMinutes;
         }
 
-        Validate(request, lookup, state, isUnplannedOrPlan: !isPlanRow, errors, report);
+        // Dòng từ kế hoạch đổi (3)–(10) (hoặc đã sửa trước đó): kiểm tra như việc phát sinh (trừ giờ KH)
+        var planContentEdited = isPlanRow
+                                && (report!.IsPlanEdited
+                                    || row.ChangedFields.Intersect(PlanContentFields).Any()
+                                    || request.IsWholeUnit != web.IsWholeUnit
+                                    || (!request.IsWholeUnit && report.RequiredWorkerCount is { } required
+                                                             && request.Workers.Count != required));
+        Validate(request, lookup, state, isUnplannedOrPlan: !isPlanRow, errors, report, planContentEdited);
         CheckAbsentWorkers(request, lookup, errors);
         if (errors.Count > 0)
         {
@@ -1251,7 +1323,8 @@ public class WorkReportImportService(
     {
         foreach (var group in items
                      .Where(x => x.Id is null && !x.Skip && TextNormalizer.TrimToNull(x.Code) is not null
-                                 && x.Status != WorkReportImportStatuses.Skipped)
+                                 && x.Status != WorkReportImportStatuses.Skipped
+                                 && x.Status != WorkReportImportStatuses.Unchanged)
                      .GroupBy(x => (x.FormId, Code: x.Code!.Trim().ToUpperInvariant())))
         {
             var rows = group.ToList();
@@ -1335,6 +1408,14 @@ public class WorkReportImportService(
                 row.Id = free[0].Id;
                 row.RowVersion = string.Empty;
                 row.AutoMatched = true;
+            }
+            else if (same.Count > 0 && free.Count == 0)
+            {
+                // Copy trùng trong file: vật tư web đã được dòng khác trong file ghép → coi như đã có, bỏ qua
+                row.AutoMatched = true;
+                row.Status = WorkReportImportStatuses.Unchanged;
+                row.Message = $"Đã có trên web ({same[0].WorkItemCode}), dòng copy trùng trong file.";
+                return null;
             }
             else if (same.Count > 0)
             {
@@ -1986,7 +2067,7 @@ public class WorkReportImportService(
 
     private static void Validate(
         WorkItemRequestBase request, Lookup lookup, FormState state, bool isUnplannedOrPlan,
-        Dictionary<string, string[]> errors, WorkReportItemDto? planRow = null)
+        Dictionary<string, string[]> errors, WorkReportItemDto? planRow = null, bool planContentEdited = false)
     {
         WorkItemSupport.NormalizeCommon(request);
         try
@@ -1998,6 +2079,9 @@ public class WorkReportImportService(
                     break;
                 case ReportItemRequest report when isUnplannedOrPlan:
                     WorkItemRequestValidator.ValidateReport(report, lookup.Week, state.Form.LaborType, isUnplanned: true);
+                    break;
+                case ReportItemRequest report when planContentEdited:
+                    WorkItemRequestValidator.ValidateReport(report, lookup.Week, state.Form.LaborType, isUnplanned: false);
                     break;
                 case ReportItemRequest report:
                     WorkItemRequestValidator.ValidateReportResult(

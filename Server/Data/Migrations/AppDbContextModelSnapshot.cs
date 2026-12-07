@@ -1950,6 +1950,9 @@ namespace Server.Data.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsPlanEdited")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsWholeUnit")
                         .HasColumnType("bit");
 

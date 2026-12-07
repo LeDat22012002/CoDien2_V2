@@ -260,8 +260,7 @@ public static partial class WorkReportExcelBuilder
 
     /// <summary>
     /// Dòng đã có: giá trị như web; ô tự tính (xám) dùng công thức; giờ TT ghi đúng giá trị đã nhập (trống = chưa nhập).
-    /// Báo cáo: dòng lấy từ kế hoạch tô xám (3)–(7), (10), (11) (theo kế hoạch, bỏ qua khi nhập); (9) đổi được người
-    /// (đúng số người kế hoạch, "Cả tổ" thì xám).
+    /// Báo cáo: dòng lấy từ kế hoạch tô xám (4), (11) (theo kế hoạch, bỏ qua khi nhập); (3)–(10) sửa được (07/12/2026).
     /// </summary>
     private static void WriteTemplateItemRow(
         IXLWorksheet sheet, int row, bool isPlan, WeeklyFormDto form, WorkItemDtoBase item, int memberCount)
@@ -300,10 +299,8 @@ public static partial class WorkReportExcelBuilder
                 SetNumber(sheet.Cell(row, 11), report.PlannedMinutes);
                 if (!report.IsUnplanned)
                 {
-                    // Dòng lấy từ kế hoạch: (3)–(11) theo kế hoạch, trừ (9) đổi người được ("Cả tổ" theo kế hoạch)
-                    foreach (var column in report.IsWholeUnit
-                                 ? new[] { 3, 4, 5, 6, 7, 9, 10, 11 }
-                                 : new[] { 3, 4, 5, 6, 7, 10, 11 })
+                    // Dòng lấy từ kế hoạch: (3)–(10) sửa được như việc phát sinh (07/12/2026); mã (4), giờ KH (11) theo kế hoạch
+                    foreach (var column in new[] { 4, 11 })
                     {
                         sheet.Cell(row, column).Style.Fill.BackgroundColor = ComputedFill;
                     }
@@ -832,8 +829,8 @@ public static partial class WorkReportExcelBuilder
         {
             lines.AddRange(
             [
-                ("- Dòng lấy từ kế hoạch (ô nền xám): theo kế hoạch, sửa cũng bị bỏ qua; nhập (9) và (12)–(18). Không xóa được.", false),
-                ("- (9) của dòng lấy từ kế hoạch: đổi người được nhưng phải đúng số người kế hoạch (cột (8)); kế hoạch chỉ ghi số người thì ghi đủ tên. Tên chữ đỏ = người vắng ngày làm (tab Nhân sự tổ), phải đổi người khác. \"Cả tổ\" theo kế hoạch (tự trừ người vắng).", false),
+                ("- Dòng lấy từ kế hoạch: sửa được (3)–(10) như việc phát sinh (kế hoạch giữ nguyên); mã (4) và giờ KH (11) (ô nền xám) theo kế hoạch, sửa cũng bị bỏ qua. Xóa dòng: xóa trên web.", false),
+                ("- (9) của dòng lấy từ kế hoạch: tên chữ đỏ = người vắng ngày làm (tab Nhân sự tổ), phải đổi người khác.", false),
                 ("- Dòng thêm mới ở báo cáo là việc phát sinh: điền đủ các cột, bắt buộc (11) giờ công kế hoạch.", false),
                 ("- (12) Giờ công theo thực tế: như (11); để trống = chưa nhập (chưa tính giờ công).", false),
                 ("- (14) Kết quả: % (vd 100%). (15) GPLV: chọn Có GPLV / Không cần GPLV / Chưa có GPLV. (16) 5S, (17) Diễn giải: ghi tự do.", false),

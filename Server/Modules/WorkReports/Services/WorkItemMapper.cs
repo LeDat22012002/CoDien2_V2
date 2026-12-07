@@ -38,6 +38,7 @@ public static class WorkItemMapper
         var effectiveActual = EffectiveActualMinutes(item);
         dto.PlanItemId = item.PlanItemId;
         dto.IsUnplanned = item.PlanItemId is null;
+        dto.IsPlanEdited = item.PlanItemId is not null && item.IsPlanEdited;
         dto.PlannedMinutes = item.PlannedMinutes;
         dto.ActualMinutes = item.ActualMinutes;
         dto.EffectiveActualMinutes = effectiveActual;
