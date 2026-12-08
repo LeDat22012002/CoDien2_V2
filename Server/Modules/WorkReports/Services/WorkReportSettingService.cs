@@ -37,19 +37,13 @@ public class WorkReportSettingService(
         setting.WarnDaysBefore = request.WarnDaysBefore;
         if (request.PublicWorkshopIds is { } publicIds)
         {
-            var tree = await orgTreeProvider.GetAsync(cancellationToken);
-            var workshops = tree.GetWorkshops().Select(x => x.Id).ToList();
-            var ids = publicIds.Distinct().ToList();
-            if (ids.Any(x => !workshops.Contains(x)))
-            {
-                throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
-                {
-                    ["publicWorkshopIds"] = ["Chỉ chọn được xưởng (đơn vị cấp 1) đang hoạt động trên sơ đồ tổ chức."],
-                });
-            }
+            setting.PublicWorkshopIds = await ToWorkshopIdsAsync(publicIds, "publicWorkshopIds", cancellationToken);
+        }
 
-            // Lưu theo thứ tự xưởng trên sơ đồ
-            setting.PublicWorkshopIds = workshops.Where(ids.Contains).ToList();
+        if (request.FiveSMinutesWorkshopIds is { } fiveSIds)
+        {
+            setting.FiveSMinutesWorkshopIds =
+                await ToWorkshopIdsAsync(fiveSIds, "fiveSMinutesWorkshopIds", cancellationToken);
         }
 
         // Cùng 1 lần SaveChanges với cấu hình mới
@@ -72,5 +66,23 @@ public class WorkReportSettingService(
         WarnDaysBefore = setting.WarnDaysBefore,
         DeadlineDescription = WorkWeekCalculator.DescribeDeadline(setting),
         PublicWorkshopIds = setting.PublicWorkshopIds,
+        FiveSMinutesWorkshopIds = setting.FiveSMinutesWorkshopIds,
     };
+
+    /// <summary>Chỉ nhận xưởng (đơn vị cấp 1) đang hoạt động; lưu theo thứ tự xưởng trên sơ đồ.</summary>
+    private async Task<List<int>> ToWorkshopIdsAsync(List<int> requested, string field, CancellationToken cancellationToken)
+    {
+        var tree = await orgTreeProvider.GetAsync(cancellationToken);
+        var workshops = tree.GetWorkshops().Select(x => x.Id).ToList();
+        var ids = requested.Distinct().ToList();
+        if (ids.Any(x => !workshops.Contains(x)))
+        {
+            throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]>
+            {
+                [field] = ["Chỉ chọn được xưởng (đơn vị cấp 1) đang hoạt động trên sơ đồ tổ chức."],
+            });
+        }
+
+        return workshops.Where(ids.Contains).ToList();
+    }
 }

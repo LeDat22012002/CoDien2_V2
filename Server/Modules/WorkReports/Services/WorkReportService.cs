@@ -119,7 +119,8 @@ public class WorkReportService(
                     .Select(x => x.Id));
                 return items
                     .Select(x => new SummaryEntry(
-                        x.WeeklyFormId, x.WorkCategoryId, WorkItemMapper.EffectiveActualMinutes(x), x.StartDate, x.EndDate))
+                        x.WeeklyFormId, x.WorkCategoryId, WorkItemMapper.EffectiveActualMinutes(x), x.StartDate, x.EndDate,
+                        WorkItemMapper.ReportFiveSMinutes(x)))
                     .ToList();
             },
             async formIds => (await materialRepository.GetByFormIdsAsync(formIds, cancellationToken))
@@ -134,6 +135,8 @@ public class WorkReportService(
     {
         var context = await formService.GetContextAsync(formId, Phase, WorkItemAction.Create, cancellationToken);
         Normalize(request);
+        // Xưởng nhập 5S bằng số phút (08/12/2026)
+        request.FiveS = WorkItemRequestValidator.ApplyFiveSMinutes(request.FiveS, context.FiveSInMinutes);
         WorkItemRequestValidator.ValidateReport(request, context.Week, context.Form.LaborType, isUnplanned: true);
 
         var category = await support.GetUsableCategoryAsync(request.WorkCategoryId, context.Form.WorkshopId, cancellationToken);
@@ -173,6 +176,8 @@ public class WorkReportService(
     {
         var (item, context) = await LoadForChangeAsync(id, request.RowVersion, cancellationToken);
         Normalize(request);
+        // Xưởng nhập 5S bằng số phút (08/12/2026)
+        request.FiveS = WorkItemRequestValidator.ApplyFiveSMinutes(request.FiveS, context.FiveSInMinutes);
         var isUnplanned = item.PlanItemId is null;
         // Dòng từ kế hoạch sửa (3)–(10) như việc phát sinh (07/12/2026): đã sửa trước đó, hoặc lần này đổi nội dung
         var editsPlanRow = !isUnplanned && (item.IsPlanEdited || ChangesPlanContent(item, request));

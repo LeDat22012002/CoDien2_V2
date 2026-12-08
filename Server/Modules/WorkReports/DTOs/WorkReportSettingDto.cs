@@ -18,6 +18,9 @@ public class WorkReportSettingDto
 
     /// <summary>Xưởng hiện trên trang công khai; rỗng = mọi xưởng.</summary>
     public IReadOnlyList<int> PublicWorkshopIds { get; init; } = [];
+
+    /// <summary>Xưởng nhập 5S bằng số phút (cộng vào đầu mục 5S ở Tổng hợp); rỗng = không xưởng nào.</summary>
+    public IReadOnlyList<int> FiveSMinutesWorkshopIds { get; init; } = [];
 }
 
 // ===== Request =====
@@ -32,4 +35,7 @@ public class UpdateWorkReportSettingRequest
 
     /// <summary>Xưởng hiện trên trang công khai (Id đơn vị cấp 1 trên sơ đồ); null = giữ nguyên, rỗng = mọi xưởng.</summary>
     public List<int>? PublicWorkshopIds { get; set; }
+
+    /// <summary>Xưởng nhập 5S bằng số phút; null = giữ nguyên, rỗng = không xưởng nào.</summary>
+    public List<int>? FiveSMinutesWorkshopIds { get; set; }
 }

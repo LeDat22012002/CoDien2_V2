@@ -30,6 +30,12 @@ public class WorkReportSetting : BaseEntity
     /// Rỗng = mọi xưởng.
     /// </summary>
     public List<int> PublicWorkshopIds { get; set; } = [];
+
+    /// <summary>
+    /// Xưởng nhập cột (16) 5S bằng số phút (08/12/2026, Luyện Gang 1, 2): phút 5S của mọi dòng cộng vào đầu mục mã "5S" ở
+    /// Tổng hợp (kế hoạch: 5S của dòng KH; báo cáo: 5S của dòng đã nhập (12)). Xưởng khác: 5S là chữ, không tính.
+    /// </summary>
+    public List<int> FiveSMinutesWorkshopIds { get; set; } = [];
 }
 
 // ===== Giá trị mặc định =====

@@ -57,6 +57,7 @@ import {
   sectionKey,
   headerTitle,
   lastEditText,
+  FiveSField,
   toCommonFormValues,
   toCommonRequest,
   unitKey,
@@ -74,10 +75,7 @@ import {
   SHEET_TABLE_CLASS,
   SHEET_TABLE_THEME,
 } from "@/modules/workReports/constants/sheetTable";
-import {
-  FIVE_S_SUGGESTIONS,
-  WORK_PERMIT_OPTIONS,
-} from "@/modules/workReports/constants/workReportOptions";
+import { WORK_PERMIT_OPTIONS } from "@/modules/workReports/constants/workReportOptions";
 import {
   useDeleteReportItem,
   useSaveReportItem,
@@ -790,13 +788,7 @@ export const ReportGridTable = ({
           row,
           "fiveS",
           "5S",
-          <Form.Item
-            name="fiveS"
-            className="mb-0"
-            rules={[{ max: 255, message: "Tối đa 255 ký tự" }]}
-          >
-            <AutoComplete aria-label="5S" options={FIVE_S_SUGGESTIONS} />
-          </Form.Item>,
+          <FiveSField inMinutes={editingForm?.fiveSInMinutes} />,
           (item) => wrapText(item.fiveS),
         ),
     }),

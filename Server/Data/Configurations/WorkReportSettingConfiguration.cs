@@ -17,5 +17,8 @@ public class WorkReportSettingConfiguration : IEntityTypeConfiguration<WorkRepor
 
         // Xưởng hiện trên trang công khai: mảng JSON Id đơn vị cấp 1, vd [6,35]
         builder.Property(x => x.PublicWorkshopIds).IsUnicode(false).IsRequired();
+
+        // Xưởng nhập 5S bằng số phút: mảng JSON Id đơn vị cấp 1 (08/12/2026)
+        builder.Property(x => x.FiveSMinutesWorkshopIds).IsUnicode(false).IsRequired();
     }
 }

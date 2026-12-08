@@ -79,6 +79,8 @@ public class WorkReportDashboardService(
             var reportItems = new List<WorkReportItemDto>();
             var planMaterials = new List<SummaryMaterial>();
             var reportMaterials = new List<SummaryMaterial>();
+            // Xưởng nhập 5S bằng số phút (08/12/2026): phút 5S cộng vào giờ công và đầu mục 5S như tab Tổng hợp
+            var fiveSInMinutes = false;
 
             foreach (var week in weeks)
             {
@@ -86,6 +88,7 @@ public class WorkReportDashboardService(
 
                 // Kế hoạch: form kế hoạch của tuần (kể cả dòng chưa đưa vào báo cáo)
                 var planGrid = await planService.GetGridAsync(gridRequest, cancellationToken);
+                fiveSInMinutes |= planGrid.Forms.Any(x => x.FiveSInMinutes);
                 var weekPlanItems = planGrid.Forms.SelectMany(x => x.Items)
                     .Where(x => day is null || Covers(x, day.Value)).ToList();
                 planItems.AddRange(weekPlanItems);
@@ -113,8 +116,18 @@ public class WorkReportDashboardService(
                     .Select(x => new SummaryMaterial(x.WeeklyFormId, x.MaterialCode, x.MaterialName)));
             }
 
-            var plannedMinutes = planItems.Sum(x => Share(x.PlannedMinutes ?? 0, x, day));
-            var actualMinutes = reportItems.Sum(x => Share(x.EffectiveActualMinutes, x, day));
+            var fiveSCategoryId = fiveSInMinutes
+                ? categories.Values.FirstOrDefault(x =>
+                    string.Equals(x.Code.Trim(), WorkItemMapper.FiveSCategoryCode, StringComparison.OrdinalIgnoreCase))?.Id
+                : null;
+            decimal PlanFiveS(WorkPlanItemDto x) =>
+                fiveSCategoryId is null ? 0 : Share(WorkItemMapper.FiveSMinutes(x.FiveS), x, day);
+            // Báo cáo: 5S của dòng đã nhập (12)
+            decimal ReportFiveS(WorkReportItemDto x) =>
+                fiveSCategoryId is null || x.ActualMinutes is null ? 0 : Share(WorkItemMapper.FiveSMinutes(x.FiveS), x, day);
+
+            var plannedMinutes = planItems.Sum(x => Share(x.PlannedMinutes ?? 0, x, day) + PlanFiveS(x));
+            var actualMinutes = reportItems.Sum(x => Share(x.EffectiveActualMinutes, x, day) + ReportFiveS(x));
 
             workshops.Add(new DashboardWorkshopDto
             {
@@ -130,10 +143,14 @@ public class WorkReportDashboardService(
                 ActualMinutes = Math.Round(actualMinutes, 2),
                 CompletionPercent = plannedMinutes > 0 ? Math.Round(actualMinutes / plannedMinutes * 100, 1) : null,
                 Categories = reportItems
-                    .GroupBy(x => x.WorkCategoryId)
+                    .Select(x => (CategoryId: x.WorkCategoryId, Minutes: Share(x.EffectiveActualMinutes, x, day)))
+                    .Concat(fiveSCategoryId is { } fiveSId
+                        ? reportItems.Select(x => (CategoryId: fiveSId, Minutes: ReportFiveS(x)))
+                        : [])
+                    .GroupBy(x => x.CategoryId)
                     .Select(g =>
                     {
-                        var minutes = g.Sum(x => Share(x.EffectiveActualMinutes, x, day));
+                        var minutes = g.Sum(x => x.Minutes);
                         return new DashboardCategoryMinutesDto
                         {
                             CategoryId = g.Key,

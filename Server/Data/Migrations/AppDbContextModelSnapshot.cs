@@ -2168,6 +2168,11 @@ namespace Server.Data.Migrations
                     b.Property<TimeOnly>("DeadlineTime")
                         .HasColumnType("time");
 
+                    b.Property<string>("FiveSMinutesWorkshopIds")
+                        .IsRequired()
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(max)");
+
                     b.Property<decimal>("HcMinutesPerWeek")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");

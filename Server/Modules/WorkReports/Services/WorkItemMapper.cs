@@ -1,3 +1,4 @@
+using System.Globalization;
 using Server.Modules.Employees.DTOs;
 using Server.Modules.WorkReports.DTOs;
 using Server.Modules.WorkReports.Entities;
@@ -55,6 +56,53 @@ public static class WorkItemMapper
 
     /// <summary>(12) thực tế đã nhập; chưa nhập = 0 (chưa tính giờ công).</summary>
     public static decimal EffectiveActualMinutes(WorkReportItem item) => item.ActualMinutes ?? 0;
+
+    // ===== 5S nhập bằng phút (08/12/2026, WorkReportSetting.FiveSMinutesWorkshopIds) =====
+    // Ô (16) của xưởng bật chế độ này là số phút, lưu ở cột FiveS (chữ) dạng số chuẩn "30" / "30.5". Tổng hợp cộng phút
+    // 5S của mọi dòng vào đầu mục mã "5S" (báo cáo: dòng đã nhập (12)). Giờ công của chính dòng không đổi.
+
+    /// <summary>Mã đầu mục nhận phút 5S ở Tổng hợp.</summary>
+    public const string FiveSCategoryCode = "5S";
+
+    /// <summary>Đọc ô 5S là số phút ≥ 0: nhận "30", "30.5", "30,5" (không nhận "1h", "30p"). Trống = true, 0 phút.</summary>
+    public static bool TryParseFiveSMinutes(string? text, out decimal minutes)
+    {
+        minutes = 0;
+        var value = text?.Replace(" ", string.Empty).Trim();
+        if (string.IsNullOrEmpty(value))
+        {
+            return true;
+        }
+
+        // Dấu phẩy thập phân kiểu Việt Nam (1 dấu phẩy, không có dấu chấm)
+        if (value.Count(x => x == ',') == 1 && !value.Contains('.'))
+        {
+            value = value.Replace(',', '.');
+        }
+
+        return decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out minutes)
+               && minutes >= 0;
+    }
+
+    /// <summary>Phút 5S của ô (trống / không phải số = 0).</summary>
+    public static decimal FiveSMinutes(string? text) => TryParseFiveSMinutes(text, out var minutes) ? minutes : 0;
+
+    /// <summary>Ô 5S là số → dạng chuẩn "30" / "30.5" (2 số lẻ); trống → null; không phải số → giữ nguyên (báo lỗi riêng).</summary>
+    public static string? NormalizeFiveSMinutes(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        return TryParseFiveSMinutes(text, out var minutes)
+            ? Math.Round(minutes, 2).ToString("0.##", CultureInfo.InvariantCulture)
+            : text.Trim();
+    }
+
+    /// <summary>Phút 5S dòng báo cáo cho Tổng hợp: chỉ khi đã nhập (12) (chưa nhập = chưa báo cáo).</summary>
+    public static decimal ReportFiveSMinutes(WorkReportItem item) =>
+        item.ActualMinutes is null ? 0 : FiveSMinutes(item.FiveS);
 
     /// <summary>
     /// Dòng báo cáo từ kế hoạch (không "Cả tổ"): số người phải chọn = số người kế hoạch (đồng bộ chép vào

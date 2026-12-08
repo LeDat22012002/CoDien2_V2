@@ -77,6 +77,8 @@ export interface WorkReportSetting {
   deadlineDescription: string;
   /** Xưởng hiện trên trang công khai; rỗng = mọi xưởng. */
   publicWorkshopIds: number[];
+  /** Xưởng nhập 5S bằng số phút (cộng vào đầu mục 5S ở Tổng hợp, 08/12/2026); rỗng = không xưởng nào. */
+  fiveSMinutesWorkshopIds: number[];
 }
 
 export type UpdateWorkReportSettingRequest = Omit<
@@ -383,6 +385,8 @@ export interface WeeklyFormBase {
   itemCount: number;
   totalPlannedMinutes: number;
   totalActualMinutes: number;
+  /** Xưởng nhập (16) 5S bằng số phút: ô 5S là số phút, Tổng hợp cộng vào đầu mục 5S (08/12/2026). */
+  fiveSInMinutes?: boolean;
 }
 
 export interface WeeklyPlanForm extends WeeklyFormBase {

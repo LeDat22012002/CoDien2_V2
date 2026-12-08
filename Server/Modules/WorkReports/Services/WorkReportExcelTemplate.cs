@@ -292,7 +292,7 @@ public static partial class WorkReportExcelBuilder
             case WorkPlanItemDto plan when isPlan:
                 SetNumber(sheet.Cell(row, 11), plan.PlannedMinutes);
                 sheet.Cell(row, WorkReportTemplateLayout.PlanWorkPermitColumn).Value = plan.WorkPermit ?? string.Empty;
-                sheet.Cell(row, WorkReportTemplateLayout.PlanFiveSColumn).Value = plan.FiveS ?? string.Empty;
+                SetFiveS(sheet.Cell(row, WorkReportTemplateLayout.PlanFiveSColumn), plan.FiveS, form.FiveSInMinutes);
                 sheet.Cell(row, WorkReportTemplateLayout.PlanNoteColumn).Value = plan.Note ?? string.Empty;
                 break;
             case WorkReportItemDto report:
@@ -319,7 +319,7 @@ public static partial class WorkReportExcelBuilder
                 }
 
                 sheet.Cell(row, 15).Value = report.WorkPermit ?? string.Empty;
-                sheet.Cell(row, 16).Value = report.FiveS ?? string.Empty;
+                SetFiveS(sheet.Cell(row, 16), report.FiveS, form.FiveSInMinutes);
                 sheet.Cell(row, 17).Value = report.Explanation ?? string.Empty;
                 sheet.Cell(row, 18).Value = report.Note ?? string.Empty;
                 break;
@@ -579,10 +579,21 @@ public static partial class WorkReportExcelBuilder
             for (var column = 0; column < columns.Count; column++)
             {
                 var code = columns[column].Code.Replace("\"", "\"\"");
-                sheet.Cell(row, 5 + column).FormulaA1 = isPlan
+                var formula = isPlan
                     ? $"SUMIFS({unitSheet}!$K:$K,{unitSheet}!$C:$C,\"{code}\")"
                     // Báo cáo: thực tế đã nhập (trống = chưa tính)
                     : $"SUMIFS({unitSheet}!$L:$L,{unitSheet}!$C:$C,\"{code}\")";
+                if (form.FiveSInMinutes && IsFiveSCategory(columns[column].Code))
+                {
+                    // Xưởng nhập 5S bằng phút (08/12/2026): + phút 5S mọi dòng (báo cáo: dòng đã nhập (12))
+                    var fiveS = XLHelper.GetColumnLetterFromNumber(
+                        isPlan ? WorkReportTemplateLayout.PlanFiveSColumn : 16);
+                    formula += isPlan
+                        ? $"+SUM({unitSheet}!${fiveS}:${fiveS})"
+                        : $"+SUMIFS({unitSheet}!${fiveS}:${fiveS},{unitSheet}!$L:$L,\"<>\")";
+                }
+
+                sheet.Cell(row, 5 + column).FormulaA1 = formula;
                 sheet.Cell(row, 5 + column).Style.NumberFormat.Format = NumberFormat;
             }
 
@@ -636,6 +647,11 @@ public static partial class WorkReportExcelBuilder
                 ? "- Giờ công: cộng cột (11) Theo kế hoạch theo đầu mục ở cột (3)."
                 : "- Giờ công: cộng cột (12) Theo thực tế theo đầu mục ở cột (3); ô thực tế trống (chưa nhập) không tính.",
             "- Tổng nhân lực = tổng giờ công ÷ giờ công hiệu dụng/tuần của tổ/kíp.",
+            .. units.Any(x => x.Form.Form.FiveSInMinutes)
+                ? [isPlan
+                    ? "- Đầu mục 5S: + phút cột 5S của mọi dòng (xưởng nhập 5S bằng số phút)."
+                    : "- Đầu mục 5S: + phút cột 5S của các dòng đã nhập (12) (xưởng nhập 5S bằng số phút)."]
+                : Array.Empty<string>(),
         ];
         foreach (var note in notes)
         {
@@ -672,7 +688,16 @@ public static partial class WorkReportExcelBuilder
                     WorkReportItemDto report => report.EffectiveActualMinutes,
                     WorkPlanItemDto plan => plan.PlannedMinutes ?? 0,
                     _ => 0m,
-                })))
+                })
+                // Xưởng nhập 5S bằng phút: + phút 5S mọi dòng vào đầu mục 5S
+                + (form.Form.FiveSInMinutes && IsFiveSCategory(column.Code)
+                    ? form.Items.Sum(item => item switch
+                    {
+                        WorkReportItemDto report => report.ActualMinutes is null ? 0 : WorkItemMapper.FiveSMinutes(report.FiveS),
+                        WorkPlanItemDto plan => WorkItemMapper.FiveSMinutes(plan.FiveS),
+                        _ => 0m,
+                    })
+                    : 0)))
             .ToList();
         return new ExcelPieChart(
             SummarySheetName,

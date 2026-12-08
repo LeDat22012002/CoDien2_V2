@@ -170,7 +170,8 @@ public class WeeklyFormService(
             throw new ForbiddenException("Bạn không có quyền xem form của đơn vị này.");
         }
 
-        var context = BuildContext(form, form.WorkWeek, access, phase, DateTime.Now, 0);
+        var fiveSIds = await GetFiveSMinutesWorkshopIdsAsync(cancellationToken);
+        var context = BuildContext(form, form.WorkWeek, access, phase, DateTime.Now, 0, fiveSIds.Contains(form.WorkshopId));
         if (action != WorkItemAction.View)
         {
             EnsureCan(context, action);
@@ -218,13 +219,14 @@ public class WeeklyFormService(
             .ToList();
 
         var now = DateTime.Now;
+        var fiveSInMinutes = (await GetFiveSMinutesWorkshopIdsAsync(cancellationToken)).Contains(workshopId);
         var visible = new List<WeeklyFormContext>();
         for (var i = 0; i < forms.Count; i++)
         {
             var access = await scopeService.GetUnitAccessAsync(forms[i].WorkReportUnit, workshopId, week, cancellationToken);
             if (access.CanView)
             {
-                visible.Add(BuildContext(forms[i], week, access, phase, now, i + 1));
+                visible.Add(BuildContext(forms[i], week, access, phase, now, i + 1, fiveSInMinutes));
             }
         }
 
@@ -302,6 +304,18 @@ public class WeeklyFormService(
         var entries = await loadEntries(formIds);
         var materials = await loadMaterials(formIds);
         var categories = await categoryRepository.GetListAsync(includeInactive: true, cancellationToken);
+
+        // Xưởng nhập 5S bằng số phút (08/12/2026): phút 5S của mọi dòng cộng vào đầu mục mã "5S" (cùng ngày của dòng
+        // → bảng phụ Chủ nhật của tổ HC theo dòng Chủ nhật). Giờ công của chính dòng không đổi
+        if ((await GetFiveSMinutesWorkshopIdsAsync(cancellationToken)).Contains(request.WorkshopId)
+            && FindFiveSCategory(categories, request.WorkshopId) is { } fiveSCategory)
+        {
+            entries = entries
+                .Concat(entries
+                    .Where(x => x.FiveSMinutes > 0)
+                    .Select(x => x with { CategoryId = fiveSCategory.Id, Minutes = x.FiveSMinutes, FiveSMinutes = 0 }))
+                .ToList();
+        }
 
         var usedCategoryIds = entries.Select(x => x.CategoryId).ToHashSet();
         var columns = categories
@@ -546,6 +560,7 @@ public class WeeklyFormService(
         ItemCount = itemCount,
         TotalPlannedMinutes = totalPlanned,
         TotalActualMinutes = totalActual,
+        FiveSInMinutes = context.FiveSInMinutes,
     };
 
     private static void EnsureCan(WeeklyFormContext context, WorkItemAction action)
@@ -582,7 +597,8 @@ public class WeeklyFormService(
     }
 
     private static WeeklyFormContext BuildContext(
-        WeeklyForm form, WorkWeek week, WorkReportUnitAccessDto access, string phase, DateTime now, int orderNo) => new()
+        WeeklyForm form, WorkWeek week, WorkReportUnitAccessDto access, string phase, DateTime now, int orderNo,
+        bool fiveSInMinutes) => new()
     {
         Form = form,
         Week = week,
@@ -591,7 +607,21 @@ public class WeeklyFormService(
         PlanState = WeeklyFormRules.GetPlanState(form, week, now),
         ReportState = WeeklyFormRules.GetReportState(form, week, now),
         OrderNo = orderNo,
+        FiveSInMinutes = fiveSInMinutes,
     };
+
+    private IReadOnlySet<int>? _fiveSMinutesWorkshopIds;
+
+    /// <summary>Xưởng nhập 5S bằng số phút (WorkReportSetting.FiveSMinutesWorkshopIds), đọc 1 lần mỗi request.</summary>
+    public async Task<IReadOnlySet<int>> GetFiveSMinutesWorkshopIdsAsync(CancellationToken cancellationToken) =>
+        _fiveSMinutesWorkshopIds ??=
+            (await settingRepository.GetAsync(cancellationToken)).FiveSMinutesWorkshopIds.ToHashSet();
+
+    /// <summary>Đầu mục nhận phút 5S của xưởng nhập 5S bằng phút: mã "5S" (không phân biệt hoa thường), dùng được ở xưởng.</summary>
+    public static WorkCategory? FindFiveSCategory(IEnumerable<WorkCategory> categories, int workshopId) =>
+        categories.FirstOrDefault(x =>
+            string.Equals(x.Code.Trim(), WorkItemMapper.FiveSCategoryCode, StringComparison.OrdinalIgnoreCase)
+            && IsCategoryUsable(x, workshopId));
 
     /// <summary>Đầu mục đang dùng và áp dụng cho xưởng (không có danh sách xưởng = mọi xưởng).</summary>
     public static bool IsCategoryUsable(WorkCategory category, int workshopId) =>

@@ -200,7 +200,7 @@ public static partial class WorkReportExcelBuilder
             case WorkPlanItemDto plan:
                 SetNumber(sheet.Cell(row, 11), plan.PlannedMinutes);
                 sheet.Cell(row, PlanWorkPermitColumn).Value = plan.WorkPermit ?? string.Empty;
-                sheet.Cell(row, PlanFiveSColumn).Value = plan.FiveS ?? string.Empty;
+                SetFiveS(sheet.Cell(row, PlanFiveSColumn), plan.FiveS, form.FiveSInMinutes);
                 sheet.Cell(row, PlanNoteColumn).Value = plan.Note ?? string.Empty;
                 break;
             case WorkReportItemDto report:
@@ -223,7 +223,7 @@ public static partial class WorkReportExcelBuilder
                 }
 
                 sheet.Cell(row, 15).Value = report.WorkPermit ?? string.Empty;
-                sheet.Cell(row, 16).Value = report.FiveS ?? string.Empty;
+                SetFiveS(sheet.Cell(row, 16), report.FiveS, form.FiveSInMinutes);
                 sheet.Cell(row, 17).Value = report.Explanation ?? string.Empty;
                 sheet.Cell(row, 18).Value = report.Note ?? string.Empty;
                 break;
@@ -747,6 +747,24 @@ public static partial class WorkReportExcelBuilder
             cell.Value = number;
         }
     }
+
+    /// <summary>
+    /// (16) 5S: xưởng nhập 5S bằng số phút (08/12/2026) và ô là số → ghi số (để công thức Excel cộng được); khác → chữ.
+    /// </summary>
+    private static void SetFiveS(IXLCell cell, string? fiveS, bool fiveSInMinutes)
+    {
+        if (fiveSInMinutes && !string.IsNullOrWhiteSpace(fiveS) && WorkItemMapper.TryParseFiveSMinutes(fiveS, out var minutes))
+        {
+            SetNumber(cell, minutes);
+            return;
+        }
+
+        cell.Value = fiveS ?? string.Empty;
+    }
+
+    /// <summary>Đầu mục nhận phút 5S (mã "5S").</summary>
+    private static bool IsFiveSCategory(string? code) =>
+        string.Equals(code?.Trim(), WorkItemMapper.FiveSCategoryCode, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Ghi số; định dạng theo giá trị: nguyên "#,##0", có phần lẻ "#,##0.##" (không có dấu phẩy thừa).</summary>
     private static void SetNumber(IXLCell cell, decimal? value)

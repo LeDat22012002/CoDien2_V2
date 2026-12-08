@@ -59,6 +59,11 @@ public abstract class WeeklyFormDto
 
     /// <summary>Tổng (12) (thực tế, trống = kế hoạch) của các dòng đang hiện; kế hoạch = tổng (11).</summary>
     public decimal TotalActualMinutes { get; set; }
+
+    /// <summary>
+    /// Xưởng nhập (16) 5S bằng số phút (08/12/2026): ô 5S là số phút, Tổng hợp cộng vào đầu mục mã "5S".
+    /// </summary>
+    public bool FiveSInMinutes { get; set; }
 }
 
 public class WeeklyPlanFormDto : WeeklyFormDto

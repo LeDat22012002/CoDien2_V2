@@ -1,5 +1,6 @@
 using Server.Modules.WorkReports.DTOs;
 using Server.Modules.WorkReports.Entities;
+using Server.Modules.WorkReports.Services;
 using Server.Shared.Exceptions;
 using Server.Shared.Extensions;
 
@@ -114,6 +115,44 @@ public static class WorkItemRequestValidator
         {
             errors["explanation"] = [$"Diễn giải tối đa {ExplanationMaxLength} ký tự."];
         }
+    }
+
+    /// <summary>Xưởng nhập 5S bằng số phút: ô 5S không phải số.</summary>
+    public const string FiveSMinutesMessage = "Vui lòng nhập số phút.";
+
+    /// <summary>
+    /// Xưởng nhập (16) 5S bằng số phút (08/12/2026): chuẩn hóa ô 5S thành số ("30,5" → "30.5"); không phải số / quá lớn →
+    /// lỗi ở fiveS. Gọi sau Normalize, trước khi lưu.
+    /// </summary>
+    public static string? ApplyFiveSMinutes(string? fiveS, bool fiveSInMinutes, Dictionary<string, string[]>? errors = null)
+    {
+        if (!fiveSInMinutes)
+        {
+            return fiveS;
+        }
+
+        string? message = null;
+        if (!WorkItemMapper.TryParseFiveSMinutes(fiveS, out var minutes))
+        {
+            message = FiveSMinutesMessage;
+        }
+        else if (minutes > MaxMinutes)
+        {
+            message = $"Phút 5S tối đa {MaxMinutes:N0}.";
+        }
+
+        if (message is null)
+        {
+            return WorkItemMapper.NormalizeFiveSMinutes(fiveS);
+        }
+
+        if (errors is not null)
+        {
+            errors["fiveS"] = [message];
+            return fiveS;
+        }
+
+        throw new ValidationException("Dữ liệu không hợp lệ.", new Dictionary<string, string[]> { ["fiveS"] = [message] });
     }
 
     /// <summary>(15) GPLV: chọn 1 trong 3 lựa chọn hoặc gõ chữ ngắn (cột DB 20 ký tự); (16) 5S tối đa 255 ký tự.</summary>

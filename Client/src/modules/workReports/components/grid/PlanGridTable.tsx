@@ -47,6 +47,7 @@ import {
   sectionKey,
   headerTitle,
   lastEditText,
+  FiveSField,
   toCommonFormValues,
   toCommonRequest,
   unitKey,
@@ -63,10 +64,7 @@ import {
   SHEET_TABLE_CLASS,
   SHEET_TABLE_THEME,
 } from "@/modules/workReports/constants/sheetTable";
-import {
-  FIVE_S_SUGGESTIONS,
-  WORK_PERMIT_OPTIONS,
-} from "@/modules/workReports/constants/workReportOptions";
+import { WORK_PERMIT_OPTIONS } from "@/modules/workReports/constants/workReportOptions";
 import {
   useDeletePlanItem,
   useSavePlanItem,
@@ -475,15 +473,7 @@ export const PlanGridTable = ({
       render: (_, row) => {
         if (isHeaderRow(row)) return null;
         if (isEditingRow(row)) {
-          return (
-            <Form.Item
-              name="fiveS"
-              className="mb-0"
-              rules={[{ max: 255, message: "Tối đa 255 ký tự" }]}
-            >
-              <AutoComplete aria-label="5S" options={FIVE_S_SUGGESTIONS} />
-            </Form.Item>
-          );
+          return <FiveSField inMinutes={editingForm?.fiveSInMinutes} />;
         }
         const item = itemOf(row);
         return item ? wrapText(item.fiveS) : null;
@@ -535,7 +525,7 @@ export const PlanGridTable = ({
           onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
             if (event.key === "Escape") editor.cancelEdit();
           }}
-          className="min-h-72 flex-1 overflow-hidden "
+          className="min-h-72 flex-1 overflow-hidden"
         >
           <div ref={windowed.ref} className="contents">
             <WindowPaddingProvider value={windowed.padding}>

@@ -28,6 +28,7 @@ interface SettingFormValues {
   deadlineTime: Dayjs;
   warnDaysBefore: number;
   publicWorkshopIds: number[];
+  fiveSMinutesWorkshopIds: number[];
 }
 
 /** So 2 danh sách Id không phân biệt thứ tự. */
@@ -97,6 +98,10 @@ export const GeneralSettingForm = () => {
       values.deadlineDayOffset !== setting.deadlineDayOffset ||
       values.warnDaysBefore !== setting.warnDaysBefore ||
       !sameIds(values.publicWorkshopIds, setting.publicWorkshopIds) ||
+      !sameIds(
+        values.fiveSMinutesWorkshopIds,
+        setting.fiveSMinutesWorkshopIds,
+      ) ||
       values.deadlineTime?.format("HH:mm") !==
         toHourMinute(setting.deadlineTime));
 
@@ -110,6 +115,7 @@ export const GeneralSettingForm = () => {
         deadlineTime: formValues.deadlineTime.format("HH:mm:00"),
         warnDaysBefore: formValues.warnDaysBefore,
         publicWorkshopIds: formValues.publicWorkshopIds ?? [],
+        fiveSMinutesWorkshopIds: formValues.fiveSMinutesWorkshopIds ?? [],
       });
       notify.success("Đã lưu cấu hình.");
     } catch (error) {
@@ -130,6 +136,7 @@ export const GeneralSettingForm = () => {
         deadlineTime: toTime(setting.deadlineTime),
         warnDaysBefore: setting.warnDaysBefore,
         publicWorkshopIds: setting.publicWorkshopIds,
+        fiveSMinutesWorkshopIds: setting.fiveSMinutesWorkshopIds ?? [],
       }}
     >
       <Alert
@@ -212,6 +219,25 @@ export const GeneralSettingForm = () => {
               mode="multiple"
               allowClear
               placeholder="Mọi xưởng"
+              loading={scopeQuery.isLoading}
+              optionFilterProp="label"
+              options={(scopeQuery.data?.workshops ?? []).map((workshop) => ({
+                value: workshop.workshopId,
+                label: workshop.workshopName,
+              }))}
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24}>
+          <Form.Item
+            name="fiveSMinutesWorkshopIds"
+            label="Xưởng nhập 5S bằng số phút"
+            extra="Ô 5S của các xưởng này chỉ nhập số phút (vd 30). Tab Tổng hợp cộng phút 5S của mọi dòng vào đầu mục 5S (báo cáo: dòng đã nhập giờ thực tế). Xưởng khác: 5S là chữ, không tính giờ công."
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              placeholder="Không xưởng nào"
               loading={scopeQuery.isLoading}
               optionFilterProp="label"
               options={(scopeQuery.data?.workshops ?? []).map((workshop) => ({

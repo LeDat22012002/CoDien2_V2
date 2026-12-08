@@ -32,6 +32,12 @@ public sealed class WeeklyFormContext
     /// <summary>Thứ tự của đơn vị trong xưởng ở tuần này (1, 2…); 0 khi không tính.</summary>
     public int OrderNo { get; init; }
 
+    /// <summary>
+    /// Xưởng của form nhập (16) 5S bằng số phút (WorkReportSetting.FiveSMinutesWorkshopIds, 08/12/2026): ô 5S phải là
+    /// số phút; Tổng hợp cộng phút 5S vào đầu mục mã "5S".
+    /// </summary>
+    public bool FiveSInMinutes { get; init; }
+
     public bool IsPlan => Phase == WorkReportPhases.Plan;
 
     public PhaseState State => IsPlan ? PlanState : ReportState;

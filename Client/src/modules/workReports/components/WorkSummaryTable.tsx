@@ -81,9 +81,7 @@ const manpowerTooltip = (row: WorkReportSummaryRow) => {
 const SUNDAY_EMPTY = "-";
 
 /** Chú thích tiêu đề cột Nhân lực CN (06/12/2026, Server/Docs/HUONG_DAN_CHU_NHAT_HC.md). */
-const SUNDAY_HINT =
-  "Tổ hành chính: bảng này chỉ tính thứ 2 → thứ 7. Chủ nhật tính riêng: nhân lực CN = giờ công Chủ nhật ÷ 450 phút " +
-  "(xem bảng Giờ công Chủ nhật bên dưới). Kíp: Chủ nhật là ca bình thường, đã nằm trong bảng.";
+const SUNDAY_HINT = "Nhân lực chủ nhật";
 
 const formatSunday = (value?: number | null) =>
   value == null ? SUNDAY_EMPTY : formatNumber(value, 2);

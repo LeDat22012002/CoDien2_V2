@@ -1,4 +1,5 @@
 import {
+  AutoComplete,
   DatePicker,
   Form,
   Input,
@@ -26,6 +27,7 @@ import {
   SECTION_ROW_BG,
   UNIT_ROW_BG,
 } from "@/modules/workReports/constants/sheetTable";
+import { FIVE_S_SUGGESTIONS } from "@/modules/workReports/constants/workReportOptions";
 import { useAuthStore } from "@/stores/authStore";
 import { useCollapsedKeys } from "@/modules/workReports/hooks/useCollapsedKeys";
 import { useWorkReportPresence } from "@/modules/workReports/hooks/useWorkReportLiveUpdates";
@@ -223,6 +225,37 @@ export const toCommonRequest = (
   };
 };
 
+/** Số phút 5S: "30", "30.5", "30,5". */
+const FIVE_S_MINUTES_PATTERN = /^\s*\d+([.,]\d+)?\s*$/;
+
+/**
+ * Ô (16) 5S khi sửa dòng. Xưởng nhập 5S bằng số phút (08/12/2026): ô số phút (Server cộng vào đầu mục 5S ở Tổng hợp);
+ * xưởng khác: chữ, có gợi ý.
+ */
+export const FiveSField = ({ inMinutes }: { inMinutes?: boolean }) =>
+  inMinutes ? (
+    <Form.Item
+      name="fiveS"
+      className="mb-0"
+      rules={[
+        {
+          pattern: FIVE_S_MINUTES_PATTERN,
+          message: "Nhập số phút",
+        },
+      ]}
+    >
+      <Input aria-label="5S (phút)" placeholder="Phút" inputMode="decimal" />
+    </Form.Item>
+  ) : (
+    <Form.Item
+      name="fiveS"
+      className="mb-0"
+      rules={[{ max: 255, message: "Tối đa 255 ký tự" }]}
+    >
+      <AutoComplete aria-label="5S" options={FIVE_S_SUGGESTIONS} />
+    </Form.Item>
+  );
+
 /** Tooltip "Sửa lần cuối: … · giờ" của 1 dòng (undefined nếu chưa có thông tin). */
 export const lastEditText = (item: {
   updatedAt?: string | null;
@@ -349,7 +382,7 @@ const renderWorkers = (
   if (!item.isWholeUnit && item.workers.length === 0) return "-";
   if (!item.isWholeUnit && required && item.workers.length !== required) {
     return (
-      <span className="font-medium text-error">
+      <span className="font-medium text-error ">
         {`${names.join(", ")} (cần ${required} người)`}
       </span>
     );

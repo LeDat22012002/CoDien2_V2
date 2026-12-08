@@ -2070,6 +2070,19 @@ public class WorkReportImportService(
         Dictionary<string, string[]> errors, WorkReportItemDto? planRow = null, bool planContentEdited = false)
     {
         WorkItemSupport.NormalizeCommon(request);
+        // Xưởng nhập 5S bằng số phút (08/12/2026): ô 5S phải là số, lưu dạng chuẩn
+        switch (request)
+        {
+            case PlanItemRequest plan:
+                plan.FiveS = WorkItemRequestValidator.ApplyFiveSMinutes(
+                    TextNormalizer.TrimToNull(plan.FiveS), state.Form.FiveSInMinutes, errors);
+                break;
+            case ReportItemRequest report:
+                report.FiveS = WorkItemRequestValidator.ApplyFiveSMinutes(
+                    TextNormalizer.TrimToNull(report.FiveS), state.Form.FiveSInMinutes, errors);
+                break;
+        }
+
         try
         {
             switch (request)

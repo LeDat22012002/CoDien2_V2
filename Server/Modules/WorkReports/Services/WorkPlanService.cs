@@ -76,7 +76,8 @@ public class WorkPlanService(
                 return items
                     // Start / End: đếm ngày có việc của kíp khi lọc ngày (SummaryCapacity)
                     .Select(x => new SummaryEntry(
-                        x.WeeklyFormId, x.WorkCategoryId, x.PlannedMinutes ?? 0, x.StartDate, x.EndDate))
+                        x.WeeklyFormId, x.WorkCategoryId, x.PlannedMinutes ?? 0, x.StartDate, x.EndDate,
+                        WorkItemMapper.FiveSMinutes(x.FiveS)))
                     .ToList();
             },
             async formIds => (await materialRepository.GetByFormIdsAsync(formIds, cancellationToken))
@@ -91,6 +92,8 @@ public class WorkPlanService(
     {
         var context = await formService.GetContextAsync(formId, Phase, WorkItemAction.Create, cancellationToken);
         Normalize(request);
+        // Xưởng nhập 5S bằng số phút (08/12/2026)
+        request.FiveS = WorkItemRequestValidator.ApplyFiveSMinutes(request.FiveS, context.FiveSInMinutes);
         WorkItemRequestValidator.ValidatePlan(request, context.Week, context.Form.LaborType);
 
         var category = await support.GetUsableCategoryAsync(request.WorkCategoryId, context.Form.WorkshopId, cancellationToken);
@@ -141,6 +144,8 @@ public class WorkPlanService(
         }
 
         Normalize(request);
+        // Xưởng nhập 5S bằng số phút (08/12/2026)
+        request.FiveS = WorkItemRequestValidator.ApplyFiveSMinutes(request.FiveS, context.FiveSInMinutes);
         WorkItemRequestValidator.ValidatePlan(request, context.Week, context.Form.LaborType);
 
         WorkCategory? newCategory = null;

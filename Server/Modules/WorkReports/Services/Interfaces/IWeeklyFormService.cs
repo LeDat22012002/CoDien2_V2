@@ -41,6 +41,9 @@ public interface IWeeklyFormService
         CancellationToken cancellationToken)
         where TForm : WeeklyFormDto;
 
+    /// <summary>Xưởng nhập 5S bằng số phút (WorkReportSetting.FiveSMinutesWorkshopIds), đọc 1 lần mỗi request.</summary>
+    Task<IReadOnlySet<int>> GetFiveSMinutesWorkshopIdsAsync(CancellationToken cancellationToken);
+
     /// <summary>Sheet Tổng hợp của 1 giai đoạn từ phút công theo (form, đầu mục) và vật tư của các form.</summary>
     Task<WorkReportSummaryDto> BuildSummaryAsync(
         WorkReportGridRequest request,
@@ -57,8 +60,13 @@ public interface IWeeklyFormService
 
 /// <summary>Phút công của 1 dòng cho Tổng hợp.</summary>
 /// <summary>Phút 1 dòng ở Tổng hợp; Start/End (báo cáo) để tính quy đổi theo ngày so với số người có mặt.</summary>
+/// <remarks>
+/// FiveSMinutes (08/12/2026): phút 5S của dòng (đã đọc số; báo cáo = 0 khi chưa nhập (12)); xưởng nhập 5S bằng phút thì
+/// Tổng hợp cộng vào đầu mục mã "5S".
+/// </remarks>
 public readonly record struct SummaryEntry(
-    int FormId, int CategoryId, decimal Minutes, DateOnly Start = default, DateOnly End = default);
+    int FormId, int CategoryId, decimal Minutes, DateOnly Start = default, DateOnly End = default,
+    decimal FiveSMinutes = 0);
 
 /// <summary>
 /// Vật tư của 1 form cho Tổng hợp (đếm đầu mã). IsSunday: vật tư của dòng đúng 1 ngày Chủ nhật (đếm ở bảng phụ Chủ nhật
