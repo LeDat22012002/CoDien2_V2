@@ -18,8 +18,20 @@ public class IncidentDashboardDto
     public int OverdueCount { get; set; }
 
     public double OverduePercent { get; set; }
+
+    // 3 loại lỗi dưới đây có thể trùng nhau trên 1 báo cáo; OverdueCount mới là số báo cáo
+
+    /// <summary>Số báo cáo quá 7 ngày chưa đủ phân tích.</summary>
     public int AnalysisOverdueCount { get; set; }
+
+    /// <summary>Số báo cáo quá 3 ngày thiếu Số order / Link biên bản.</summary>
     public int SupplementOverdueCount { get; set; }
+
+    /// <summary>Số báo cáo quá 5 ngày chưa có Link báo cáo sự cố.</summary>
+    public int IncidentReportOverdueCount { get; set; }
+
+    /// <summary>Số báo cáo dính từ 2 lỗi trở lên (đã đếm 1 lần trong OverdueCount).</summary>
+    public int MultiOverdueCount { get; set; }
 
     /// <summary>Số mã thiết bị có số sự cố trong năm vượt ngưỡng lặp lại.</summary>
     public int RepeatedEquipmentCount { get; set; }
@@ -104,6 +116,12 @@ public class WorkshopStatisticDto
     /// <summary>Ảnh hưởng sản xuất, quá 3 ngày chưa đủ Số order / Link biên bản.</summary>
     public int SupplementOverdueCount { get; set; }
 
+    /// <summary>Quá 5 ngày chưa có Link báo cáo sự cố.</summary>
+    public int IncidentReportOverdueCount { get; set; }
+
+    /// <summary>Số báo cáo dính từ 2 lỗi trở lên (đã đếm 1 lần trong OverdueCount).</summary>
+    public int MultiOverdueCount { get; set; }
+
     /// <summary>% quá hạn trên số sự cố của chính xưởng.</summary>
     public double OverduePercent { get; set; }
 
@@ -134,6 +152,8 @@ public class WorkshopCountRow
     public int OverdueCount { get; set; }
     public int AnalysisOverdueCount { get; set; }
     public int SupplementOverdueCount { get; set; }
+    public int IncidentReportOverdueCount { get; set; }
+    public int MultiOverdueCount { get; set; }
 }
 
 // ===== Request =====

@@ -86,6 +86,8 @@ public class IncidentDashboardService(
         dashboard.OverduePercent = IncidentRules.GetPercent(overdue, total);
         dashboard.AnalysisOverdueCount = workshopRows.Sum(x => x.AnalysisOverdueCount);
         dashboard.SupplementOverdueCount = workshopRows.Sum(x => x.SupplementOverdueCount);
+        dashboard.IncidentReportOverdueCount = workshopRows.Sum(x => x.IncidentReportOverdueCount);
+        dashboard.MultiOverdueCount = workshopRows.Sum(x => x.MultiOverdueCount);
 
         dashboard.ByIncidentType = MergeGroups(typeRows, total, UnclassifiedLabel)
             .OrderByDescending(x => x.Count)
@@ -121,6 +123,8 @@ public class IncidentDashboardService(
                     OverdueCount = x.OverdueCount,
                     AnalysisOverdueCount = x.AnalysisOverdueCount,
                     SupplementOverdueCount = x.SupplementOverdueCount,
+                    IncidentReportOverdueCount = x.IncidentReportOverdueCount,
+                    MultiOverdueCount = x.MultiOverdueCount,
                     OverduePercent = IncidentRules.GetPercent(x.OverdueCount, x.Count),
                     OverdueShareOfTotal = IncidentRules.GetPercent(x.OverdueCount, overdue),
                 })

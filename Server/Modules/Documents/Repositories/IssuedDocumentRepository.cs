@@ -109,10 +109,11 @@ public class IssuedDocumentRepository(AppDbContext dbContext) : IIssuedDocumentR
             .Where(x => x.DocumentTemplateId == templateId && x.Year == year)
             .MaxAsync(x => (int?)x.SequenceNumber, cancellationToken);
 
+    /// <summary>Số hiệu kiểu nghiệm thu của 1 biểu mẫu có cùng đuôi "/Số HĐ/Tên viết tắt" (mỗi biểu mẫu đếm riêng).</summary>
     public async Task<IReadOnlyList<string>> GetNumbersEndingWithLockAsync(
-        string ending, CancellationToken cancellationToken) =>
+        int templateId, string ending, CancellationToken cancellationToken) =>
         await LockedDocuments
-            .Where(x => x.DocumentNumber.EndsWith(ending))
+            .Where(x => x.DocumentTemplateId == templateId && x.DocumentNumber.EndsWith(ending))
             .Select(x => x.DocumentNumber)
             .ToListAsync(cancellationToken);
 

@@ -39,24 +39,44 @@ public class IncidentDashboardRepository(AppDbContext dbContext) : IIncidentDash
     public Task<int> CountAffectsProductionAsync(int year, int? workshopId, CancellationToken cancellationToken) =>
         InYear(year, workshopId).CountAsync(x => x.AffectsProduction, cancellationToken);
 
+    /// <summary>
+    /// Quy tắc quá hạn giống hệt getIncidentWarnings ở Client (incidentWarnings.ts) để số trên dashboard
+    /// khớp số dòng tô đỏ ở danh sách. 1 báo cáo dính nhiều lỗi chỉ đếm 1 lần ở OverdueCount.
+    /// </summary>
     public async Task<IReadOnlyList<WorkshopCountRow>> CountByWorkshopAsync(
         int year, int? workshopId, DateTime now, CancellationToken cancellationToken)
     {
         var analysisThreshold = IncidentRules.GetOverdueThreshold(now, IncidentRules.AnalysisDueDays);
         var supplementThreshold = IncidentRules.GetOverdueThreshold(now, IncidentRules.SupplementDueDays);
+        var incidentReportThreshold = IncidentRules.GetOverdueThreshold(now, IncidentRules.IncidentReportDueDays);
+        var incidentReportFrom = IncidentRules.IncidentReportRequiredFrom;
+        const string exemptType = IncidentRules.SupplementExemptType;
+        const int reportRequiredSeconds = IncidentRules.ReportRequiredDowntimeMinutes * 60;
 
         return await InYear(year, workshopId)
             .Select(x => new
             {
                 x.WorkshopId,
+                // Quá 7 ngày chưa đủ Nguyên nhân / Nguyên nhân gốc / Hành động
                 IsAnalysisOverdue = x.ReportedAt <= analysisThreshold
                                     && (string.IsNullOrWhiteSpace(x.Cause)
                                         || string.IsNullOrWhiteSpace(x.RootCause)
                                         || string.IsNullOrWhiteSpace(x.CorrectiveAction)),
+                // Ảnh hưởng SX (trừ Công nghệ), quá 3 ngày: thiếu Số order, hoặc thiếu Link biên bản
+                // khi dừng máy (nhận thông tin → bàn giao) quá 90 phút
                 IsSupplementOverdue = x.AffectsProduction
+                                      && x.IncidentType != exemptType
                                       && x.ReportedAt <= supplementThreshold
                                       && (string.IsNullOrWhiteSpace(x.OrderNumber)
-                                          || string.IsNullOrWhiteSpace(x.ReportLink)),
+                                          || (x.ReceivedAt != null && x.HandedOverAt != null
+                                              && EF.Functions.DateDiffSecond(x.ReceivedAt.Value, x.HandedOverAt.Value)
+                                              > reportRequiredSeconds
+                                              && string.IsNullOrWhiteSpace(x.ReportLink))),
+                // Ảnh hưởng SX, nhập từ ngày áp dụng, quá 5 ngày chưa có Link báo cáo sự cố
+                IsIncidentReportOverdue = x.AffectsProduction
+                                          && x.ReportedAt >= incidentReportFrom
+                                          && x.ReportedAt <= incidentReportThreshold
+                                          && string.IsNullOrWhiteSpace(x.IncidentReportLink),
             })
             .GroupBy(x => x.WorkshopId)
             .Select(g => new WorkshopCountRow
@@ -65,7 +85,13 @@ public class IncidentDashboardRepository(AppDbContext dbContext) : IIncidentDash
                 Count = g.Count(),
                 AnalysisOverdueCount = g.Sum(x => x.IsAnalysisOverdue ? 1 : 0),
                 SupplementOverdueCount = g.Sum(x => x.IsSupplementOverdue ? 1 : 0),
-                OverdueCount = g.Sum(x => x.IsAnalysisOverdue || x.IsSupplementOverdue ? 1 : 0),
+                IncidentReportOverdueCount = g.Sum(x => x.IsIncidentReportOverdue ? 1 : 0),
+                OverdueCount = g.Sum(x =>
+                    x.IsAnalysisOverdue || x.IsSupplementOverdue || x.IsIncidentReportOverdue ? 1 : 0),
+                // Số báo cáo dính từ 2 lỗi trở lên
+                MultiOverdueCount = g.Sum(x =>
+                    (x.IsAnalysisOverdue ? 1 : 0) + (x.IsSupplementOverdue ? 1 : 0)
+                    + (x.IsIncidentReportOverdue ? 1 : 0) >= 2 ? 1 : 0),
             })
             .ToListAsync(cancellationToken);
     }

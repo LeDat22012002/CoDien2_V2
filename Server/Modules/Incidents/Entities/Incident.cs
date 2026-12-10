@@ -106,6 +106,15 @@ public static class IncidentRules
     /// <summary>Sự cố ảnh hưởng sản xuất: quá N ngày mà chưa có Link báo cáo sự cố.</summary>
     public const int IncidentReportDueDays = 5;
 
+    /// <summary>Chỉ cảnh báo Link báo cáo sự cố với báo cáo nhập từ ngày này (FE INCIDENT_REPORT_REQUIRED_FROM).</summary>
+    public static readonly DateTime IncidentReportRequiredFrom = new(2026, 11, 12);
+
+    /// <summary>Dừng máy (nhận thông tin → bàn giao) quá N phút thì bắt buộc Link biên bản (FE REPORT_REQUIRED_DOWNTIME_MINUTES).</summary>
+    public const int ReportRequiredDowntimeMinutes = 90;
+
+    /// <summary>Loại sự cố không cảnh báo thiếu Số order / Link biên bản (FE SUPPLEMENT_EXEMPT_TYPES).</summary>
+    public const string SupplementExemptType = "Công nghệ";
+
     /// <summary>Một mã thiết bị có số sự cố trong năm LỚN HƠN ngưỡng này thì coi là lặp lại.</summary>
     public const int RepeatThreshold = 3;
 

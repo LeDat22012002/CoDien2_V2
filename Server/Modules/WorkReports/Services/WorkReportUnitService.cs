@@ -165,11 +165,12 @@ public class WorkReportUnitService(
             .ToList();
 
     /// <summary>
-    /// Tổ gộp của đơn vị tự đặt: phải là tổ trên sơ đồ nằm trong đội/xưởng gắn. Tổ cũ đã có trên đơn vị mà nay ngừng
-    /// trên sơ đồ vẫn giữ được (không bắt bỏ khi sửa tên / tiền tố).
+    /// Tổ gộp của đơn vị tự đặt: tổ trên sơ đồ đang hoạt động trong cùng xưởng (10/12/2026: không bắt buộc trong đội
+    /// đã gắn, vd tổ điện LC6 gắn đội cơ khí LC6 vẫn gợi ý người tổ cơ điện của đội khác). Tổ cũ đã có trên đơn vị mà nay
+    /// ngừng trên sơ đồ vẫn giữ được (không bắt bỏ khi sửa tên / tiền tố).
     /// </summary>
     private static List<int> ResolveMemberOrgUnitIds(
-        OrgTree tree, int parentOrgUnitId, IReadOnlyCollection<int>? requested, IReadOnlyCollection<int> current)
+        OrgTree tree, int workshopId, IReadOnlyCollection<int>? requested, IReadOnlyCollection<int> current)
     {
         var ids = (requested ?? []).Where(x => x > 0).Distinct().ToList();
         if (ids.Count > MaxMemberGroups)
@@ -177,10 +178,10 @@ public class WorkReportUnitService(
             throw FieldError("memberOrgUnitIds", $"Gộp tối đa {MaxMemberGroups} tổ.");
         }
 
-        var allowed = GroupOptions(tree, parentOrgUnitId).Select(x => x.OrgUnitId).Concat(current).ToHashSet();
+        var allowed = GroupOptions(tree, workshopId).Select(x => x.OrgUnitId).Concat(current).ToHashSet();
         if (ids.Any(x => !allowed.Contains(x)))
         {
-            throw FieldError("memberOrgUnitIds", "Chỉ gộp được các tổ đang hoạt động nằm trong đội / xưởng đã gắn.");
+            throw FieldError("memberOrgUnitIds", "Chỉ chọn được các tổ đang hoạt động trong xưởng.");
         }
 
         return ids;
@@ -213,7 +214,7 @@ public class WorkReportUnitService(
             DisplayName = request.DisplayName!,
             CodePrefix = request.CodePrefix,
             LaborType = request.LaborType,
-            MemberOrgUnitIds = ResolveMemberOrgUnitIds(tree, parent.Id, request.MemberOrgUnitIds, []),
+            MemberOrgUnitIds = ResolveMemberOrgUnitIds(tree, workshop.Id, request.MemberOrgUnitIds, []),
             SortOrder = (unitsInWorkshop.Count == 0 ? 0 : unitsInWorkshop.Max(x => x.SortOrder)) + SortOrderStep,
             IsActive = true,
         };
@@ -266,7 +267,7 @@ public class WorkReportUnitService(
         if (unit.IsCustom)
         {
             unit.MemberOrgUnitIds = ResolveMemberOrgUnitIds(
-                tree, unit.OrgUnitId, request.MemberOrgUnitIds, unit.MemberOrgUnitIds);
+                tree, workshop.Id, request.MemberOrgUnitIds, unit.MemberOrgUnitIds);
         }
         await unitOfWork.SaveChangesAsync(cancellationToken);
         WeeklyFormService.MarkFormsChanged();

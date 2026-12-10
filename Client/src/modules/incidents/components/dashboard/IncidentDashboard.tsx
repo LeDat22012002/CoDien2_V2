@@ -23,6 +23,7 @@ import {
 } from "@/modules/incidents/constants/incidentDashboard";
 import {
   ANALYSIS_DUE_DAYS,
+  INCIDENT_REPORT_DUE_DAYS,
   SUPPLEMENT_DUE_DAYS,
 } from "@/modules/incidents/constants/incidentOptions";
 import {
@@ -66,6 +67,36 @@ const getShortWorkshopName = (name: string) =>
 const getPercent = (part: number, total: number) =>
   total ? Math.round((part * 10000) / total) / 100 : 0;
 
+/** Số liệu lỗi quá hạn (của cả dashboard hoặc 1 xưởng). */
+interface OverdueBreakdown {
+  analysisOverdueCount: number;
+  supplementOverdueCount: number;
+  incidentReportOverdueCount: number;
+  multiOverdueCount: number;
+}
+
+/**
+ * Chi tiết theo loại lỗi. 1 báo cáo có thể dính nhiều lỗi nên các dòng cộng lại có thể lớn hơn
+ * số báo cáo quá hạn; ghi rõ số báo cáo dính nhiều lỗi để người xem không hiểu nhầm.
+ */
+const getOverdueDetails = (item: OverdueBreakdown) => {
+  const details = [
+    `– Chưa đủ phân tích (> ${ANALYSIS_DUE_DAYS} ngày): ${item.analysisOverdueCount}`,
+    `– Thiếu order / biên bản (> ${SUPPLEMENT_DUE_DAYS} ngày): ${item.supplementOverdueCount}`,
+  ];
+  if (item.incidentReportOverdueCount > 0) {
+    details.push(
+      `– Thiếu link báo cáo sự cố (> ${INCIDENT_REPORT_DUE_DAYS} ngày): ${item.incidentReportOverdueCount}`,
+    );
+  }
+  if (item.multiOverdueCount > 0) {
+    details.push(
+      `(${item.multiOverdueCount} báo cáo dính nhiều lỗi, chỉ đếm 1 lần)`,
+    );
+  }
+  return details;
+};
+
 /** Toàn nhà máy: số sự cố theo xưởng + phần quá hạn của từng xưởng (màu xưởng giống nhau ở 2 biểu đồ). */
 const buildWorkshopRows = (
   dashboard: Dashboard,
@@ -94,8 +125,7 @@ const buildWorkshopRows = (
       color: getWorkshopColor(item.workshopId),
       details: [
         `Quá hạn ${item.overdueCount} / ${item.count} báo cáo của xưởng (${item.overduePercent}%)`,
-        `– Chưa đủ phân tích: ${item.analysisOverdueCount}`,
-        `– Thiếu số order / biên bản: ${item.supplementOverdueCount}`,
+        ...getOverdueDetails(item),
       ],
     }));
 
@@ -130,10 +160,7 @@ const buildOverdueStatusRows = (dashboard: Dashboard): ChartRow[] => {
       count: dashboard.overdueCount,
       percent: dashboard.overduePercent,
       color: STATUS_CHART_COLOR.critical,
-      details: [
-        `– Chưa đủ phân tích (> ${ANALYSIS_DUE_DAYS} ngày): ${dashboard.analysisOverdueCount}`,
-        `– Thiếu order / biên bản (> ${SUPPLEMENT_DUE_DAYS} ngày): ${dashboard.supplementOverdueCount}`,
-      ],
+      details: getOverdueDetails(dashboard),
     },
     {
       key: "on-time",

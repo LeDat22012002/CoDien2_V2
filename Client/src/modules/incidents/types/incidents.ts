@@ -149,6 +149,10 @@ export interface WorkshopStatistic {
   overdueCount: number;
   analysisOverdueCount: number;
   supplementOverdueCount: number;
+  /** Quá 5 ngày chưa có link báo cáo sự cố. */
+  incidentReportOverdueCount: number;
+  /** Số báo cáo dính từ 2 lỗi trở lên (đã đếm 1 lần trong overdueCount). */
+  multiOverdueCount: number;
   /** % quá hạn trên số sự cố của chính xưởng. */
   overduePercent: number;
   /** % quá hạn của xưởng trên tổng số báo cáo quá hạn. */
@@ -163,8 +167,13 @@ export interface IncidentDashboard {
   totalCount: number;
   overdueCount: number;
   overduePercent: number;
+  // 3 loại lỗi có thể trùng nhau trên 1 báo cáo; overdueCount mới là số báo cáo quá hạn
   analysisOverdueCount: number;
   supplementOverdueCount: number;
+  /** Quá 5 ngày chưa có link báo cáo sự cố. */
+  incidentReportOverdueCount: number;
+  /** Số báo cáo dính từ 2 lỗi trở lên (đã đếm 1 lần trong overdueCount). */
+  multiOverdueCount: number;
   repeatedEquipmentCount: number;
   /** Số lần phải VƯỢT để coi là lặp lại. */
   repeatThreshold: number;

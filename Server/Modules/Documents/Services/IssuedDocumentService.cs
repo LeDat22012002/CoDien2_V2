@@ -16,7 +16,8 @@ namespace Server.Modules.Documents.Services;
 /// <summary>
 /// Cấp số văn bản. Công thức số hiệu giữ nguyên như hệ thống cũ (VanBanLaySoService):
 /// - Thường:              {STT}/{Năm}/{Đuôi số}                     — STT theo biểu mẫu + năm
-/// - Hồ sơ nghiệm thu:    {Lần NT}/{Số HĐ}/{Tên viết tắt}           — đếm theo đuôi "/Số HĐ/Tên viết tắt"
+/// - Hồ sơ nghiệm thu:    {Lần NT}/{Số HĐ}/{Tên viết tắt}           — đếm theo biểu mẫu + đuôi "/Số HĐ/Tên viết tắt"
+///   (dùng chung cho mọi biểu mẫu cấp số kiểu nghiệm thu; mỗi biểu mẫu đếm riêng)
 /// - Xác nhận kỹ thuật:   XNKT.{STT}-{Năm}/{Số PR}/{Nhà thầu}       — STT theo biểu mẫu + năm
 /// - Phương án kỹ thuật:  {STT}/{Năm}/PAKT-NM.CĐ2-{Nhà thầu}        — STT theo biểu mẫu + năm
 /// - Thanh toán theo HĐ:  {STT}/{Số HĐ}/{Năm HĐ}/{Đuôi số}          — STT theo biểu mẫu + hợp đồng
@@ -56,11 +57,12 @@ public class IssuedDocumentService(
         request.ShortName = request.ShortName?.Trim() ?? string.Empty;
         IssuedDocumentRequestValidator.Validate(request);
 
-        return IssueAsync(request, null, async (_, _, ct) =>
+        return IssueAsync(request, null, async (template, _, ct) =>
         {
-            // Như hệ thống cũ: đếm số lần nghiệm thu theo đuôi "/Số HĐ/Tên viết tắt", không theo năm
+            // Đếm số lần nghiệm thu theo đuôi "/Số HĐ/Tên viết tắt", không theo năm.
+            // Chỉ đếm trong biểu mẫu đang lấy số: biểu mẫu mới cùng kiểu nghiệm thu có dãy số riêng.
             var ending = $"/{request.ContractNumber}/{request.ShortName}";
-            var existingNumbers = await documentRepository.GetNumbersEndingWithLockAsync(ending, ct);
+            var existingNumbers = await documentRepository.GetNumbersEndingWithLockAsync(template.Id, ending, ct);
             var maxCount = existingNumbers
                 .Select(x => x.Split('/'))
                 .Where(parts => parts.Length >= 3 && int.TryParse(parts[0], out _))

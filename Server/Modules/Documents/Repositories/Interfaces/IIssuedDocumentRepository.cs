@@ -19,8 +19,9 @@ public interface IIssuedDocumentRepository
     /// <summary>Số thứ tự lớn nhất của biểu mẫu trong năm (null = chưa có số nào).</summary>
     Task<int?> GetMaxSequenceWithLockAsync(int templateId, int year, CancellationToken cancellationToken);
 
-    /// <summary>Số hiệu mọi văn bản kết thúc bằng chuỗi chỉ định (hồ sơ nghiệm thu).</summary>
-    Task<IReadOnlyList<string>> GetNumbersEndingWithLockAsync(string ending, CancellationToken cancellationToken);
+    /// <summary>Số hiệu văn bản của 1 biểu mẫu kết thúc bằng chuỗi chỉ định (kiểu nghiệm thu, mỗi biểu mẫu đếm riêng).</summary>
+    Task<IReadOnlyList<string>> GetNumbersEndingWithLockAsync(
+        int templateId, string ending, CancellationToken cancellationToken);
 
     /// <summary>Lần cấp gần nhất theo biểu mẫu + số hợp đồng (biên bản thanh toán theo hợp đồng).</summary>
     Task<IssuedDocument?> GetLatestByContractWithLockAsync(
