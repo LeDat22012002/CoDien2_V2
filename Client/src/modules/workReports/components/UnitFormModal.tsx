@@ -59,7 +59,7 @@ export const UnitFormModal = ({
 
   // Tổ gợi ý: mọi tổ trong xưởng (10/12/2026), tổ của đội đã gắn lên đầu; sửa: giữ cả tổ đã gộp mà nay ngừng trên sơ đồ
   const watchedParentId = Form.useWatch("parentOrgUnitId", form);
-  const parentId = unit ? unit.orgUnitId : watchedParentId;
+  const parentId = watchedParentId ?? unit?.orgUnitId;
   const parentGroups =
     parentOptionsQuery.data?.find((option) => option.orgUnitId === parentId)
       ?.groups ?? [];
@@ -123,7 +123,12 @@ export const UnitFormModal = ({
       if (unit) {
         await updateMutation.mutateAsync({
           id: unit.id,
-          request: { ...base, isActive: values.isActive },
+          request: {
+            ...base,
+            isActive: values.isActive,
+            // Đơn vị tự đặt chuyển đội (11/12/2026)
+            parentOrgUnitId: unit.isCustom ? values.parentOrgUnitId : undefined,
+          },
         });
         notify.success("Đã lưu đơn vị báo cáo.");
       } else {
@@ -174,6 +179,7 @@ export const UnitFormModal = ({
                 memberOrgUnitIds: unit.memberOrgUnits.map(
                   (group) => group.orgUnitId,
                 ),
+                parentOrgUnitId: unit.isCustom ? unit.orgUnitId : undefined,
               }
             : {
                 parentOrgUnitId: workshopId,
@@ -182,11 +188,6 @@ export const UnitFormModal = ({
                 memberOrgUnitIds: [],
               }
         }
-        onValuesChange={(changed: Partial<UnitFormValues>) => {
-          // Đổi chỗ gắn: tổ gộp cũ không còn thuộc đội / xưởng mới
-          if ("parentOrgUnitId" in changed)
-            form.setFieldValue("memberOrgUnitIds", []);
-        }}
       >
         {isCreate && (
           <Alert
@@ -221,11 +222,15 @@ export const UnitFormModal = ({
             }
           />
         </Form.Item>
-        {isCreate && (
+        {isCustom && (
           <Form.Item
             name="parentOrgUnitId"
             label="Thuộc"
-            extra="Đội trưởng/phó của đội được chọn cùng quản lý và phân công kỹ sư cho đơn vị này."
+            extra={
+              isCreate
+                ? "Đội trưởng/phó của đội được chọn cùng quản lý và phân công kỹ sư cho đơn vị này."
+                : "Đổi đội: đội trưởng/phó đội mới quản lý và phân công kỹ sư; KS phụ trách, tiền tố, mã và dữ liệu các tuần giữ nguyên."
+            }
             rules={[{ required: true, message: "Chọn xưởng hoặc đội" }]}
           >
             <Select

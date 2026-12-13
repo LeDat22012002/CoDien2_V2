@@ -56,7 +56,10 @@ interface WorkshopMaterialTableProps {
   dateRange?: [string, string];
 }
 
-/** Dòng của bảng: tiêu đề tổ/kíp (I, II…) hoặc 1 vật tư; collapsed = thuộc tổ/kíp đang thu gọn. */
+/**
+ * Dòng của bảng: tiêu đề tổ/kíp (I, II…), 1 vật tư, hoặc dòng "Thêm" cuối tổ/kíp đã có vật tư (12/12/2026);
+ * collapsed = thuộc tổ/kíp đang thu gọn.
+ */
 type MaterialRow =
   | {
       kind: "unit";
@@ -71,6 +74,12 @@ type MaterialRow =
       form: WeeklyForm;
       material: WorkMaterial;
       tt: number;
+      collapsed: boolean;
+    }
+  | {
+      kind: "add";
+      key: string;
+      form: WeeklyForm;
       collapsed: boolean;
     };
 
@@ -165,6 +174,14 @@ export const WorkshopMaterialTable = ({
           collapsed: isCollapsed,
         }),
       );
+      // Tổ/kíp đã có vật tư: nút "Thêm" cuối danh sách (không phải cuộn lên tiêu đề)
+      if (form.canCreate && materials.length > 0)
+        result.push({
+          kind: "add",
+          key: `add-${form.formId}`,
+          form,
+          collapsed: isCollapsed,
+        });
     });
     return result;
   }, [forms, materialsQuery.data, collapsed, dateRange]);
@@ -235,7 +252,8 @@ export const WorkshopMaterialTable = ({
           </Typography.Text>
         </CollapseToggle>
         {form.status !== "OPEN" && <FormStatusTag status={form.status} />}
-        {form.canCreate && (
+        {/* Đã có vật tư: nút "Thêm" ở cuối danh sách của tổ/kíp */}
+        {form.canCreate && row.count === 0 && (
           <Button
             size="small"
             type="link"
@@ -249,14 +267,16 @@ export const WorkshopMaterialTable = ({
     );
   };
 
-  const isHeaderRow = (row: MaterialRow) => row.kind === "unit";
+  // Dòng "Thêm" gộp ô như dòng tiêu đề (nút ở cột Thao tác)
+  const isHeaderRow = (row: MaterialRow) =>
+    row.kind === "unit" || row.kind === "add";
   const materialOf = (row: MaterialRow) =>
     row.kind === "material" ? row.material : undefined;
 
   // Cột lá: dòng tiêu đề tổ/kíp tự gộp ô (xem createSheetLeafColumns)
   const { leaf, leafColumns } = createSheetLeafColumns<MaterialRow>(
     isHeaderRow,
-    () => UNIT_ROW_BG,
+    (row) => (row.kind === "add" ? "" : UNIT_ROW_BG),
   );
 
   const columns: TableColumnsType<MaterialRow> = [
@@ -269,7 +289,7 @@ export const WorkshopMaterialTable = ({
       render: (_, row) =>
         row.kind === "unit" ? (
           renderUnitRow(row)
-        ) : (
+        ) : row.kind === "add" ? null : (
           <div className="text-center">{row.tt}</div>
         ),
     }),
@@ -417,6 +437,20 @@ export const WorkshopMaterialTable = ({
             fixed: "right",
             align: "center",
             render: (_, row) => {
+              if (row.kind === "add")
+                return (
+                  <Tooltip title={`Thêm vật tư `}>
+                    <Button
+                      size="small"
+                      type="link"
+                      icon={<PlusOutlined />}
+                      aria-label={`Thêm vật tư cho ${row.form.unitName}`}
+                      onClick={() => openCreate(row.form)}
+                    >
+                      Thêm
+                    </Button>
+                  </Tooltip>
+                );
               if (row.kind !== "material") return null;
               const { canModify, canDelete } = materialActions(row.form);
               return (

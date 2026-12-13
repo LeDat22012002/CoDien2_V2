@@ -33,6 +33,7 @@ import {
   ItemActions,
 } from "@/modules/workReports/components/grid/GridRowActions";
 import {
+  SheetAddRowButton,
   SheetGroupHeader,
   SheetSectionHeader,
   SheetUnitHeader,
@@ -136,6 +137,8 @@ export const PlanGridTable = ({
     sections: filter.sections,
     editing,
     collapsed: collapse.collapsed,
+    // Nút "Thêm" cuối mỗi đầu mục đã có dòng (12/12/2026)
+    addRows: true,
   });
   // Xưởng nhiều dòng: chỉ vẽ dòng đang nhìn thấy (cuộn tới đâu vẽ tới đó) — windowedRows.tsx
   const windowed = useWindowedRows(rows, scrollY, [
@@ -346,7 +349,13 @@ export const PlanGridTable = ({
         count={row.count}
         expanded={!collapse.collapsed.has(key)}
         onToggle={() => collapse.toggle(key)}
-        canAdd={row.form.canCreate && row.category.isActive && !isBusy}
+        // Đầu mục đã có dòng: nút "Thêm" ở cuối đầu mục (dòng add), không ở tiêu đề
+        canAdd={
+          row.form.canCreate &&
+          row.category.isActive &&
+          !isBusy &&
+          row.count + row.suggestionCount === 0
+        }
         onAdd={() => editor.startDraft(row.form, row.category.id)}
       />
     );
@@ -490,6 +499,14 @@ export const PlanGridTable = ({
             fixed: "right",
             align: "center",
             render: (_, row) => {
+              if (row.kind === "add")
+                return (
+                  <SheetAddRowButton
+                    category={row.category}
+                    disabled={isBusy}
+                    onAdd={() => editor.startDraft(row.form, row.category.id)}
+                  />
+                );
               if (isEditingRow(row))
                 return (
                   <EditingActions

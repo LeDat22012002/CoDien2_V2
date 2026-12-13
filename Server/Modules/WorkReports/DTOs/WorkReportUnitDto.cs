@@ -106,6 +106,12 @@ public class CreateWorkReportUnitRequest : WorkReportUnitRequestBase
 public class UpdateWorkReportUnitRequest : WorkReportUnitRequestBase
 {
     public bool IsActive { get; set; } = true;
+
+    /// <summary>
+    /// Đơn vị tự đặt: chuyển sang xưởng / đội khác trong cùng xưởng (11/12/2026); null = giữ nguyên. Đội trưởng/phó đội
+    /// mới quản lý; KS phụ trách, tiền tố, mã, dữ liệu các tuần giữ nguyên. Tổ/kíp trên sơ đồ: đổi ở sơ đồ tổ chức.
+    /// </summary>
+    public int? ParentOrgUnitId { get; set; }
 }
 
 /// <summary>Sắp xếp lại đơn vị của 1 xưởng: OrderedIds = toàn bộ Id đơn vị báo cáo của xưởng theo thứ tự mới.</summary>

@@ -1,3 +1,4 @@
+using Server.Modules.Incidents.Entities;
 using Server.Shared.Models;
 
 namespace Server.Modules.Incidents.DTOs;
@@ -51,6 +52,9 @@ public class IncidentDto
     /// <summary>Tổng thời gian dừng máy: nhận thông tin → bàn giao.</summary>
     public double? DowntimeMinutes => GetMinutes(ReceivedAt, HandedOverAt);
 
+    /// <summary>Mã thiết bị không đúng đầu mã của xưởng (FE tô đỏ, rê chuột hiện); null = đúng hoặc xưởng không giới hạn.</summary>
+    public string? EquipmentCodeWarning => IncidentEquipmentCodeRules.GetWarning(WorkshopName, EquipmentCode);
+
     private static double? GetMinutes(DateTime? from, DateTime? to) =>
         from.HasValue && to.HasValue ? Math.Round((to.Value - from.Value).TotalMinutes, 2) : null;
 }
@@ -60,6 +64,9 @@ public class IncidentWorkshopDto
 {
     public int Id { get; init; }
     public string Name { get; init; } = string.Empty;
+
+    /// <summary>Đầu mã thiết bị hợp lệ của xưởng (vd ["1-T06"]); rỗng = không giới hạn.</summary>
+    public IReadOnlyList<string> EquipmentCodePrefixes { get; init; } = [];
 }
 
 /// <summary>

@@ -243,6 +243,19 @@ public class WorkReportUnitService(
             ?? throw new BusinessException("Đơn vị chưa thuộc xưởng nào trên sơ đồ tổ chức.");
         await EnsureCanManageWorkshopAsync(workshop.Id, cancellationToken);
 
+        // Đơn vị tự đặt chuyển đội (11/12/2026): xưởng hoặc đội đang hoạt động trong cùng xưởng
+        if (unit.IsCustom && request.ParentOrgUnitId is { } newParentId && newParentId != unit.OrgUnitId)
+        {
+            var newParent = tree.Get(newParentId);
+            if (newParent is null || !newParent.IsActive || tree.GetWorkshop(newParent.Id)?.Id != workshop.Id
+                || (newParent.Id != workshop.Id && newParent.TypeCode != OrgUnitTypeCodes.Team))
+            {
+                throw FieldError("parentOrgUnitId", "Chỉ chuyển được sang xưởng hoặc đội đang hoạt động trong cùng xưởng.");
+            }
+
+            unit.OrgUnitId = newParent.Id;
+        }
+
         // Bật lại đơn vị: đơn vị gốc trên sơ đồ phải còn hoạt động
         var orgUnit = tree.Get(unit.OrgUnitId);
         if (request.IsActive && !unit.IsActive && (orgUnit is null || !orgUnit.IsActive))

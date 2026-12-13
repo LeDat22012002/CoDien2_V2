@@ -87,7 +87,7 @@ export interface SheetSection {
 
 /**
  * Dòng của bảng: tiêu đề nhóm cấp trên (xưởng, chỉ khi có sections), tiêu đề tổ/kíp (I, II…), tiêu đề đầu mục (A, B…), dòng công việc, gợi ý từ kế hoạch (chỉ bảng báo cáo),
- * dòng mới đang nhập. collapsed: thuộc nhóm đang thu gọn (vẫn render để chạy hiệu ứng, chỉ co lại).
+ * dòng mới đang nhập, dòng "Thêm" cuối đầu mục (addRows). collapsed: thuộc nhóm đang thu gọn (vẫn render để chạy hiệu ứng, chỉ co lại).
  */
 export type SheetRow<
   TItem extends WorkItemBase,
@@ -106,6 +106,8 @@ export type SheetRow<
   | { kind: "item"; key: string; form: TForm; item: TItem }
   | { kind: "suggestion"; key: string; form: TForm; item: WorkPlanItem }
   | { kind: "draft"; key: string; form: TForm; categoryId: number }
+  /** Cuối đầu mục đã có dòng (12/12/2026): nút "Thêm" ở cột Thao tác (gộp ô như dòng tiêu đề). */
+  | { kind: "add"; key: string; form: TForm; category: WorkCategory }
 ) & { collapsed: boolean };
 
 /** Dòng đang sửa: itemId có = sửa dòng, không có = dòng mới thuộc đầu mục categoryId. */
@@ -240,7 +242,7 @@ export const FiveSField = ({ inMinutes }: { inMinutes?: boolean }) =>
       rules={[
         {
           pattern: FIVE_S_MINUTES_PATTERN,
-          message: "Nhập số phút",
+          message: "Nhập số phút (vd 30)",
         },
       ]}
     >
@@ -263,7 +265,7 @@ export const lastEditText = (item: {
   updatedByName?: string | null;
 }) =>
   item.updatedAt
-    ? `Sửa lần cuối: ${formatUtcDateTime(item.updatedAt)}`
+    ? `Sửa lần cuối: ${item.updatedByName ?? item.updatedBy ?? "không rõ"} · ${formatUtcDateTime(item.updatedAt)}`
     : undefined;
 
 /** Nhãn "Cả tổ" của dòng: cả đơn vị hoặc "Cả tổ Lò cao 1, 2, Cả tổ Lò cao 3, 4". */
@@ -378,11 +380,11 @@ const renderWorkers = (
   if (!item) return null;
   const names = item.workers.map((worker) => worker.displayName);
   const required = item.requiredWorkerCount;
-  // Chưa nhập người: để trống
+  // Chưa nhập người: hiện "-"
   if (!item.isWholeUnit && item.workers.length === 0) return "-";
   if (!item.isWholeUnit && required && item.workers.length !== required) {
     return (
-      <span className="font-medium text-error ">
+      <span className="font-medium text-error">
         {`${names.join(", ")} (cần ${required} người)`}
       </span>
     );
@@ -416,7 +418,7 @@ const renderWorkers = (
   if (item.isWholeUnit) {
     return (
       <Tooltip title={names.join(", ")}>
-        <span className=" whitespace-pre-line">
+        <span className="cursor-help whitespace-pre-line">
           {item.wholeGroups.length > 0
             ? item.wholeGroups
                 .map((group) => wholeGroupLabel(group.name))
@@ -441,6 +443,7 @@ export const useSheetRows = <
   suggestionsOf,
   hideEmptyGroups = false,
   sections,
+  addRows = false,
 }: {
   forms: TForm[];
   categories: WorkCategory[];
@@ -451,6 +454,11 @@ export const useSheetRows = <
   hideEmptyGroups?: boolean;
   /** Nhóm cấp trên tổ/kíp (vd xưởng); không có = không có cấp này. */
   sections?: SheetSection[];
+  /**
+   * Thêm dòng "Thêm" cuối mỗi đầu mục đã có dòng (tổ/kíp được thêm, đầu mục đang dùng, không đang thêm dòng mới ở đầu
+   * mục đó). Đầu mục trống: nút thêm ở dòng tiêu đề.
+   */
+  addRows?: boolean;
 }) =>
   useMemo(() => {
     type Row = SheetRow<TItem, TForm>;
@@ -528,6 +536,19 @@ export const useSheetRows = <
             categoryId: category.id,
             collapsed: isSectionCollapsed,
           });
+        else if (
+          addRows &&
+          form.canCreate &&
+          category.isActive &&
+          items.length + groupSuggestions.length > 0
+        )
+          result.push({
+            kind: "add",
+            key: `add-${form.formId}-${category.id}`,
+            form,
+            category,
+            collapsed: isItemsCollapsed,
+          });
       });
     };
 
@@ -558,6 +579,7 @@ export const useSheetRows = <
     suggestionsOf,
     hideEmptyGroups,
     sections,
+    addRows,
   ]);
 
 /** Trạng thái sửa tại chỗ 1 dòng (Form AntD dùng chung cho cả bảng). */
@@ -1143,13 +1165,19 @@ export const createGridLeafColumns = <
       ? SECTION_ROW_BG
       : row.kind === "unit"
         ? UNIT_ROW_BG
-        : GROUP_ROW_BG,
+        : row.kind === "add"
+          ? ""
+          : GROUP_ROW_BG,
   );
 
-/** Dòng tiêu đề (gộp ô cả hàng): nhóm cấp trên, tổ/kíp, đầu mục. */
+/** Dòng tiêu đề (gộp ô cả hàng): nhóm cấp trên, tổ/kíp, đầu mục, dòng "Thêm" cuối đầu mục. */
 export const isSheetHeaderRow = <
   TItem extends WorkItemBase,
   TForm extends SheetForm<TItem>,
 >(
   row: SheetRow<TItem, TForm>,
-) => row.kind === "section" || row.kind === "unit" || row.kind === "group";
+) =>
+  row.kind === "section" ||
+  row.kind === "unit" ||
+  row.kind === "group" ||
+  row.kind === "add";

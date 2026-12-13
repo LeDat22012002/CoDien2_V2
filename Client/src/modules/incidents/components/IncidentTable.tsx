@@ -178,9 +178,20 @@ export const IncidentTable = ({
       key: "equipmentCode",
       width: COLUMN_WIDTH.tag,
       fixed: fixedLeft,
-      render: (code: string) => (
-        <span className="font-medium">{renderFullText(code)}</span>
-      ),
+      // Mã sai đầu mã của xưởng (Server tính, cả báo cáo cũ / import): chữ đỏ, rê chuột xem lý do
+      render: (code: string, incident) =>
+        incident.equipmentCodeWarning ? (
+          <Tooltip title={incident.equipmentCodeWarning}>
+            <span
+              className="font-semibold text-error "
+              aria-label={incident.equipmentCodeWarning}
+            >
+              {renderFullText(code)}
+            </span>
+          </Tooltip>
+        ) : (
+          <span className="font-medium">{renderFullText(code)}</span>
+        ),
     },
     {
       title: "Name theo Equipment",

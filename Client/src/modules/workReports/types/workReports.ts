@@ -233,6 +233,8 @@ export interface CreateWorkReportUnitRequest extends WorkReportUnitRequestBase {
 
 export interface UpdateWorkReportUnitRequest extends WorkReportUnitRequestBase {
   isActive: boolean;
+  /** Đơn vị tự đặt: chuyển sang xưởng / đội khác cùng xưởng (11/12/2026); bỏ trống = giữ nguyên. */
+  parentOrgUnitId?: number;
 }
 
 export interface EngineerSuggestion {

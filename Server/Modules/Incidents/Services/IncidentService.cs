@@ -65,7 +65,12 @@ public class IncidentService(
 
     public async Task<IReadOnlyList<IncidentWorkshopDto>> GetWorkshopsAsync(CancellationToken cancellationToken) =>
         (await GetActiveWorkshopsAsync(cancellationToken))
-        .Select(x => new IncidentWorkshopDto { Id = x.Id, Name = x.Name })
+        .Select(x => new IncidentWorkshopDto
+        {
+            Id = x.Id,
+            Name = x.Name,
+            EquipmentCodePrefixes = IncidentEquipmentCodeRules.GetPrefixes(x.Name),
+        })
         .ToList();
 
     public async Task<IncidentScopeDto> GetMyScopeAsync(CancellationToken cancellationToken)
@@ -485,27 +490,34 @@ public class IncidentService(
         await incidentRepository.FindByIdAsync(id, cancellationToken) ?? throw new NotFoundException(NotFoundMessage);
 
     /// <summary>
-    /// Xưởng phải là đơn vị cấp 1 đang hoạt động; thiết bị phải có trong danh mục.
+    /// Xưởng phải là đơn vị cấp 1 đang hoạt động; thiết bị phải có trong danh mục và đúng đầu mã của xưởng.
     /// Khi sửa, giá trị không đổi thì không kiểm tra lại (dữ liệu cũ / import có thể không khớp danh mục).
     /// </summary>
     private async Task ValidateReferencesAsync(
         IncidentRequestBase request, Incident? current, CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
+        var isWorkshopChanged = request.WorkshopId != current?.WorkshopId;
+        var isEquipmentChanged =
+            !string.Equals(request.EquipmentCode, current?.EquipmentCode, StringComparison.OrdinalIgnoreCase);
+        var workshops = await GetActiveWorkshopsAsync(cancellationToken);
+        var workshop = request.WorkshopId is { } workshopId ? workshops.FirstOrDefault(x => x.Id == workshopId) : null;
 
-        if (request.WorkshopId is { } workshopId && workshopId != current?.WorkshopId)
+        if (request.WorkshopId is not null && isWorkshopChanged && workshop is null)
         {
-            var workshops = await GetActiveWorkshopsAsync(cancellationToken);
-            if (workshops.All(x => x.Id != workshopId))
-            {
-                errors["workshopId"] = ["Xưởng không hợp lệ."];
-            }
+            errors["workshopId"] = ["Xưởng không hợp lệ."];
         }
 
-        if (!string.Equals(request.EquipmentCode, current?.EquipmentCode, StringComparison.OrdinalIgnoreCase)
+        if (isEquipmentChanged
             && await equipmentService.GetByCodeAsync(request.EquipmentCode, cancellationToken) is null)
         {
             errors["equipmentCode"] = [$"Mã thiết bị '{request.EquipmentCode}' không có trong danh mục thiết bị."];
+        }
+        // Đổi xưởng hoặc đổi mã thì mã phải đúng đầu mã của xưởng (báo cáo cũ không đổi gì thì giữ nguyên)
+        else if ((isWorkshopChanged || isEquipmentChanged)
+                 && IncidentEquipmentCodeRules.GetWarning(workshop?.Name, request.EquipmentCode) is { } warning)
+        {
+            errors["equipmentCode"] = [warning];
         }
 
         if (errors.Count > 0)

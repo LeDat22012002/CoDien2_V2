@@ -43,6 +43,8 @@ export interface Incident {
   waitingMinutes?: number | null;
   repairMinutes?: number | null;
   downtimeMinutes?: number | null;
+  /** Mã thiết bị sai đầu mã của xưởng (Server tính); null = đúng hoặc xưởng không giới hạn. */
+  equipmentCodeWarning?: string | null;
 }
 
 /** FromDate/ToDate (YYYY-MM-DD) theo thời điểm nhận thông tin. */
@@ -222,6 +224,8 @@ export interface RepeatedEquipment {
 export interface IncidentWorkshop {
   id: number;
   name: string;
+  /** Đầu mã thiết bị hợp lệ của xưởng (vd ["1-T06"]); rỗng = không giới hạn. */
+  equipmentCodePrefixes: string[];
 }
 
 export interface EquipmentOption {
