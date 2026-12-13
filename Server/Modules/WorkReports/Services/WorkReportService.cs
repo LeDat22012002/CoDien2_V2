@@ -120,7 +120,8 @@ public class WorkReportService(
                 return items
                     .Select(x => new SummaryEntry(
                         x.WeeklyFormId, x.WorkCategoryId, WorkItemMapper.EffectiveActualMinutes(x), x.StartDate, x.EndDate,
-                        WorkItemMapper.ReportFiveSMinutes(x)))
+                        WorkItemMapper.ReportFiveSMinutes(x),
+                        x.Engineers.Count > 0 ? x.Engineers[0].EmployeeId : null, x.PlannedMinutes ?? 0))
                     .ToList();
             },
             async formIds => (await materialRepository.GetByFormIdsAsync(formIds, cancellationToken))
@@ -137,7 +138,15 @@ public class WorkReportService(
         Normalize(request);
         // Xưởng nhập 5S bằng số phút (08/12/2026)
         request.FiveS = WorkItemRequestValidator.ApplyFiveSMinutes(request.FiveS, context.FiveSInMinutes);
-        WorkItemRequestValidator.ValidateReport(request, context.Week, context.Form.LaborType, isUnplanned: true);
+        if (context.IsPersonal)
+        {
+            // Form cá nhân (13/12/2026): việc phát sinh – ngày làm, phút mỗi ngày → giờ KH; (7) thực tế nhập tổng
+            await support.PreparePersonalAsync(request, context, computePlanned: true, cancellationToken);
+        }
+        else
+        {
+            WorkItemRequestValidator.ValidateReport(request, context.Week, context.Form.LaborType, isUnplanned: true);
+        }
 
         var category = await support.GetUsableCategoryAsync(request.WorkCategoryId, context.Form.WorkshopId, cancellationToken);
         var workers = await support.BuildWorkersAsync(request, context.Form, cancellationToken);
@@ -158,6 +167,8 @@ public class WorkReportService(
         ApplyResultFields(item, request);
         item.Engineers = engineers;
         item.WholeGroups = wholeGroups;
+        // Form cá nhân: thêm thẳng vào I. Công việc cố định (13/12/2026)
+        item.IsFixed = context.IsPersonal && request.IsFixed == true;
 
         await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -180,7 +191,8 @@ public class WorkReportService(
         request.FiveS = WorkItemRequestValidator.ApplyFiveSMinutes(request.FiveS, context.FiveSInMinutes);
         var isUnplanned = item.PlanItemId is null;
         // Dòng từ kế hoạch sửa (3)–(10) như việc phát sinh (07/12/2026): đã sửa trước đó, hoặc lần này đổi nội dung
-        var editsPlanRow = !isUnplanned && (item.IsPlanEdited || ChangesPlanContent(item, request));
+        // Form cá nhân: dòng từ kế hoạch chỉ nhập kết quả (thực tế, %, diễn giải, ghi chú)
+        var editsPlanRow = !isUnplanned && !context.IsPersonal && (item.IsPlanEdited || ChangesPlanContent(item, request));
         WorkCategory? newCategory = null;
         if (isUnplanned || editsPlanRow)
         {
@@ -190,7 +202,15 @@ public class WorkReportService(
                 request.PlannedMinutes = item.PlannedMinutes;
             }
 
-            WorkItemRequestValidator.ValidateReport(request, context.Week, context.Form.LaborType, isUnplanned: isUnplanned);
+            if (context.IsPersonal)
+            {
+                await support.PreparePersonalAsync(request, context, computePlanned: true, cancellationToken);
+            }
+            else
+            {
+                WorkItemRequestValidator.ValidateReport(request, context.Week, context.Form.LaborType, isUnplanned: isUnplanned);
+            }
+
             if (request.WorkCategoryId != item.WorkCategoryId)
             {
                 newCategory = await support.GetUsableCategoryAsync(
@@ -208,6 +228,11 @@ public class WorkReportService(
             item.Engineers = engineers;
             item.WholeGroups = wholeGroups;
             item.SortOrder = request.SortOrder ?? item.SortOrder;
+            // Form cá nhân: chuyển việc không từ kế hoạch giữa I (cố định) / II (phát sinh)
+            if (context.IsPersonal && isUnplanned && request.IsFixed is { } isFixed)
+            {
+                item.IsFixed = isFixed;
+            }
             if (editsPlanRow)
             {
                 item.IsPlanEdited = true;
@@ -218,8 +243,8 @@ public class WorkReportService(
             // Dòng từ kế hoạch: cột (1)–(11) theo kế hoạch, chỉ nhận (9) (đúng số người kế hoạch; "Cả tổ" theo kế hoạch)
             // và (12)(14)–(18)
             WorkItemRequestValidator.ValidateReportResult(
-                request, WorkItemMapper.RequiredWorkerCount(item), checkWorkers: !item.IsWholeUnit);
-            if (!item.IsWholeUnit)
+                request, WorkItemMapper.RequiredWorkerCount(item), checkWorkers: !item.IsWholeUnit && !context.IsPersonal);
+            if (!item.IsWholeUnit && !context.IsPersonal)
             {
                 request.IsWholeUnit = false;
                 var workers = await support.BuildWorkersAsync(request, context.Form, cancellationToken);

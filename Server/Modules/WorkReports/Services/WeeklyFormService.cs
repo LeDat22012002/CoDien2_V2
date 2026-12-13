@@ -171,7 +171,9 @@ public class WeeklyFormService(
         }
 
         var fiveSIds = await GetFiveSMinutesWorkshopIdsAsync(cancellationToken);
-        var context = BuildContext(form, form.WorkWeek, access, phase, DateTime.Now, 0, fiveSIds.Contains(form.WorkshopId));
+        var personalIds = await GetPersonalWorkshopIdsAsync(cancellationToken);
+        var context = BuildContext(form, form.WorkWeek, access, phase, DateTime.Now, 0, fiveSIds.Contains(form.WorkshopId),
+            personalIds.Contains(form.WorkshopId));
         if (action != WorkItemAction.View)
         {
             EnsureCan(context, action);
@@ -220,13 +222,14 @@ public class WeeklyFormService(
 
         var now = DateTime.Now;
         var fiveSInMinutes = (await GetFiveSMinutesWorkshopIdsAsync(cancellationToken)).Contains(workshopId);
+        var isPersonal = (await GetPersonalWorkshopIdsAsync(cancellationToken)).Contains(workshopId);
         var visible = new List<WeeklyFormContext>();
         for (var i = 0; i < forms.Count; i++)
         {
             var access = await scopeService.GetUnitAccessAsync(forms[i].WorkReportUnit, workshopId, week, cancellationToken);
             if (access.CanView)
             {
-                visible.Add(BuildContext(forms[i], week, access, phase, now, i + 1, fiveSInMinutes));
+                visible.Add(BuildContext(forms[i], week, access, phase, now, i + 1, fiveSInMinutes, isPersonal));
             }
         }
 
@@ -421,8 +424,17 @@ public class WeeklyFormService(
         var tree = await orgTreeProvider.GetAsync(cancellationToken);
         var workshopName = tree.GetName(request.WorkshopId);
 
+        // Form cá nhân (13/12/2026): Tổng hợp theo người
+        var isPersonal = (await GetPersonalWorkshopIdsAsync(cancellationToken)).Contains(request.WorkshopId);
+        var (persons, personTotal) = isPersonal
+            ? await BuildPersonsAsync(contexts, entries, isReport, week.StartDate, cancellationToken)
+            : ([], null);
+
         return new WorkReportSummaryDto
         {
+            IsPersonal = isPersonal,
+            Persons = persons,
+            PersonTotal = personTotal,
             WorkshopId = request.WorkshopId,
             WorkshopName = workshopName,
             Phase = phase,
@@ -561,6 +573,7 @@ public class WeeklyFormService(
         TotalPlannedMinutes = totalPlanned,
         TotalActualMinutes = totalActual,
         FiveSInMinutes = context.FiveSInMinutes,
+        IsPersonal = context.IsPersonal,
     };
 
     private static void EnsureCan(WeeklyFormContext context, WorkItemAction action)
@@ -598,7 +611,7 @@ public class WeeklyFormService(
 
     private static WeeklyFormContext BuildContext(
         WeeklyForm form, WorkWeek week, WorkReportUnitAccessDto access, string phase, DateTime now, int orderNo,
-        bool fiveSInMinutes) => new()
+        bool fiveSInMinutes, bool isPersonal) => new()
     {
         Form = form,
         Week = week,
@@ -608,14 +621,102 @@ public class WeeklyFormService(
         ReportState = WeeklyFormRules.GetReportState(form, week, now),
         OrderNo = orderNo,
         FiveSInMinutes = fiveSInMinutes,
+        IsPersonal = isPersonal,
     };
 
     private IReadOnlySet<int>? _fiveSMinutesWorkshopIds;
+    private IReadOnlySet<int>? _personalWorkshopIds;
+
+    /// <summary>Nhóm báo cáo theo cá nhân (WorkReportSetting.PersonalWorkshopIds), đọc 1 lần mỗi request.</summary>
+    public async Task<IReadOnlySet<int>> GetPersonalWorkshopIdsAsync(CancellationToken cancellationToken) =>
+        _personalWorkshopIds ??=
+            (await settingRepository.GetAsync(cancellationToken)).PersonalWorkshopIds.ToHashSet();
 
     /// <summary>Xưởng nhập 5S bằng số phút (WorkReportSetting.FiveSMinutesWorkshopIds), đọc 1 lần mỗi request.</summary>
     public async Task<IReadOnlySet<int>> GetFiveSMinutesWorkshopIdsAsync(CancellationToken cancellationToken) =>
         _fiveSMinutesWorkshopIds ??=
             (await settingRepository.GetAsync(cancellationToken)).FiveSMinutesWorkshopIds.ToHashSet();
+
+    /// <summary>Phút làm việc 1 ngày (định mức form cá nhân).</summary>
+    public const decimal PersonalDailyNormMinutes = 480;
+
+    /// <summary>
+    /// Tổng hợp theo người (form cá nhân, 13/12/2026): KH, thực tế, chênh lệch, định mức = 480 × (6 − ngày vắng T2–T7).
+    /// Người = kỹ sư được phân công đơn vị (kể cả chưa có việc); dòng của người không phân công (trưởng nhóm) gộp
+    /// thành 1 dòng mang tiền tố đơn vị (vd "KHTH"), không có định mức.
+    /// </summary>
+    private async Task<(IReadOnlyList<PersonalSummaryRowDto> Persons, PersonalSummaryRowDto? Total)> BuildPersonsAsync(
+        IReadOnlyList<WeeklyFormContext> contexts, IReadOnlyList<SummaryEntry> entries, bool isReport, DateOnly monday,
+        CancellationToken cancellationToken)
+    {
+        var unitIds = contexts.Select(x => x.Form.WorkReportUnitId).Distinct().ToList();
+        var engineers = (await GetEngineerOptionsAsync(unitIds, cancellationToken))
+            .SelectMany(x => x.Value)
+            .GroupBy(x => x.EmployeeId)
+            .Select(x => x.First())
+            .ToList();
+        var assignedIds = engineers.Select(x => x.EmployeeId).ToHashSet();
+        var prefixByForm = contexts.ToDictionary(x => x.Form.Id, x => x.Form.CodePrefix);
+        var workdays = WorkItemSupport.PersonalWorkdays(monday).ToHashSet();
+        var absentDays = (await absenceRepository.GetByEmployeesAsync(
+                assignedIds.ToList(), monday, monday.AddDays(5), cancellationToken))
+            .Where(x => workdays.Contains(x.AbsenceDate))
+            .GroupBy(x => x.EmployeeId)
+            .ToDictionary(x => x.Key, x => x.Select(a => a.AbsenceDate).Distinct().Count());
+
+        PersonalSummaryRowDto Row(int? employeeId, string name, IReadOnlyCollection<SummaryEntry> items, int absent)
+        {
+            var planned = items.Sum(x => x.PlannedMinutes);
+            decimal? actual = isReport ? items.Sum(x => x.Minutes) : null;
+            decimal? norm = employeeId is null ? null : PersonalDailyNormMinutes * Math.Max(0, 6 - absent);
+            var basis = actual ?? planned;
+            return new PersonalSummaryRowDto
+            {
+                EmployeeId = employeeId,
+                Name = name,
+                PlannedMinutes = planned,
+                ActualMinutes = actual,
+                // Chênh lệch = KH − thực tế, giống cột (13) của xưởng (13/12/2026)
+                DiffMinutes = actual is { } value ? planned - value : null,
+                AbsentDays = absent,
+                NormMinutes = norm,
+                NormPercent = norm is > 0 ? Math.Round(basis / norm.Value * 100, 1) : null,
+                ItemCount = items.Count,
+            };
+        }
+
+        var byEmployee = entries
+            .Where(x => x.EmployeeId is { } id && assignedIds.Contains(id))
+            .ToLookup(x => x.EmployeeId!.Value);
+        var groupEntries = entries.Where(x => x.EmployeeId is not { } id || !assignedIds.Contains(id)).ToList();
+
+        var rows = new List<PersonalSummaryRowDto>();
+        foreach (var prefix in groupEntries.GroupBy(x => prefixByForm.GetValueOrDefault(x.FormId) ?? string.Empty))
+        {
+            rows.Add(Row(null, string.IsNullOrEmpty(prefix.Key) ? "Nhóm" : prefix.Key, prefix.ToList(), 0));
+        }
+
+        rows.AddRange(engineers
+            .OrderBy(x => x.FullName)
+            .Select(x => Row(x.EmployeeId, x.FullName, byEmployee[x.EmployeeId].ToList(),
+                absentDays.GetValueOrDefault(x.EmployeeId))));
+
+        var totalNorm = rows.Sum(x => x.NormMinutes ?? 0);
+        var totalPlanned = rows.Sum(x => x.PlannedMinutes);
+        decimal? totalActual = isReport ? rows.Sum(x => x.ActualMinutes ?? 0) : null;
+        var total = new PersonalSummaryRowDto
+        {
+            Name = "Tổng cộng",
+            PlannedMinutes = totalPlanned,
+            ActualMinutes = totalActual,
+            DiffMinutes = totalActual is { } actualValue ? totalPlanned - actualValue : null,
+            AbsentDays = rows.Sum(x => x.AbsentDays),
+            NormMinutes = totalNorm,
+            NormPercent = totalNorm > 0 ? Math.Round((totalActual ?? totalPlanned) / totalNorm * 100, 1) : null,
+            ItemCount = rows.Sum(x => x.ItemCount),
+        };
+        return (rows, total);
+    }
 
     /// <summary>Đầu mục nhận phút 5S của xưởng nhập 5S bằng phút: mã "5S" (không phân biệt hoa thường), dùng được ở xưởng.</summary>
     public static WorkCategory? FindFiveSCategory(IEnumerable<WorkCategory> categories, int workshopId) =>

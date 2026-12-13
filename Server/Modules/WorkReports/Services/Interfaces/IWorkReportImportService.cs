@@ -27,4 +27,11 @@ public interface IWorkReportImportService
 
     /// <summary>Kiểm tra lại rồi lưu các dòng mới / sửa hợp lệ trong 1 transaction (lỗi bất kỳ → không lưu gì).</summary>
     Task<WorkReportImportResultDto> CommitAsync(WorkReportImportDataDto data, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Dán từ Excel của nhóm báo cáo theo cá nhân (KHTH, 13/12/2026): lưu các dòng đã xem trước trên web trong 1
+    /// transaction qua chính service thêm / sửa dòng của lưới (quyền, khóa, ngày, mục I / II); lỗi bất kỳ → không lưu gì.
+    /// </summary>
+    Task<WorkReportImportResultDto> CommitPersonalPasteAsync(
+        PersonalPasteCommitRequest request, CancellationToken cancellationToken);
 }

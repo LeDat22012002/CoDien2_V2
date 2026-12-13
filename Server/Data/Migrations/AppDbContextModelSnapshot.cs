@@ -1658,6 +1658,11 @@ namespace Server.Data.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("DayMode")
+                        .HasMaxLength(10)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(10)");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -1689,6 +1694,10 @@ namespace Server.Data.Migrations
 
                     b.Property<int?>("ManualWorkerCount")
                         .HasColumnType("int");
+
+                    b.Property<decimal?>("MinutesPerDay")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
 
                     b.Property<string>("Note")
                         .HasMaxLength(500)
@@ -1722,6 +1731,10 @@ namespace Server.Data.Migrations
 
                     b.Property<int>("WorkCategoryId")
                         .HasColumnType("int");
+
+                    b.Property<string>("WorkDates")
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(max)");
 
                     b.Property<string>("WorkPermit")
                         .HasMaxLength(20)
@@ -1920,6 +1933,11 @@ namespace Server.Data.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("DayMode")
+                        .HasMaxLength(10)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(10)");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -1950,6 +1968,9 @@ namespace Server.Data.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsFixed")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsPlanEdited")
                         .HasColumnType("bit");
 
@@ -1958,6 +1979,10 @@ namespace Server.Data.Migrations
 
                     b.Property<int?>("ManualWorkerCount")
                         .HasColumnType("int");
+
+                    b.Property<decimal?>("MinutesPerDay")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
 
                     b.Property<string>("Note")
                         .HasMaxLength(500)
@@ -2010,6 +2035,10 @@ namespace Server.Data.Migrations
 
                     b.Property<int>("WorkCategoryId")
                         .HasColumnType("int");
+
+                    b.Property<string>("WorkDates")
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(max)");
 
                     b.Property<string>("WorkPermit")
                         .HasMaxLength(20)
@@ -2179,6 +2208,11 @@ namespace Server.Data.Migrations
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
+
+                    b.Property<string>("PersonalWorkshopIds")
+                        .IsRequired()
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(max)");
 
                     b.Property<string>("PublicWorkshopIds")
                         .IsRequired()

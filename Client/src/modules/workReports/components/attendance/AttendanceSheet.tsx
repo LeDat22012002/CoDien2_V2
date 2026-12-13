@@ -84,6 +84,41 @@ export const AttendanceSheet = ({ filter }: AttendanceSheetProps) => {
   const activeUnit =
     sheet.units.find((unit) => unit.formId === activeFormId) ?? sheet.units[0];
 
+  // Nhóm báo cáo theo cá nhân (KHTH, 13/12/2026): mỗi KS 1 đơn vị → gộp mọi người vào 1 bảng (không chia theo đơn vị);
+  // tick vắng gửi về đơn vị của từng người. Xưởng giữ nguyên mỗi tổ/kíp 1 bảng.
+  if (sheet.isPersonal && activeUnit) {
+    const unitOfMember = new Map<number, WorkAttendanceUnit>();
+    sheet.units.forEach((unit) =>
+      unit.members.forEach((member) => {
+        if (!unitOfMember.has(member.employeeId))
+          unitOfMember.set(member.employeeId, unit);
+      }),
+    );
+    const merged: WorkAttendanceUnit = {
+      ...activeUnit,
+      status: "OPEN",
+      members: sheet.units
+        .flatMap((unit) => unit.members)
+        .filter(
+          (member, index, all) =>
+            all.findIndex((x) => x.employeeId === member.employeeId) === index,
+        ),
+    };
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+          <Typography.Text strong>{sheet.title}</Typography.Text>
+        </div>
+        <UnitAttendanceTable
+          unit={merged}
+          dates={sheet.dates}
+          hideSummary
+          unitOf={(member) => unitOfMember.get(member.employeeId) ?? activeUnit}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
@@ -168,9 +203,15 @@ export const AttendanceSheet = ({ filter }: AttendanceSheetProps) => {
 const UnitAttendanceTable = ({
   unit,
   dates,
+  hideSummary = false,
+  unitOf,
 }: {
   unit: WorkAttendanceUnit;
   dates: string[];
+  /** Nhóm cá nhân (KHTH): bỏ dòng Vắng / Có mặt / Quy đổi (tính theo tổ, không dùng cho từng KS). */
+  hideSummary?: boolean;
+  /** Bảng gộp nhiều đơn vị (nhóm cá nhân): đơn vị của từng người (tick gửi về form đó, quyền tick theo đơn vị đó). */
+  unitOf?: (member: WorkAttendanceMember) => WorkAttendanceUnit;
 }) => {
   const { token } = theme.useToken();
   // Bảng cao hết phần còn lại của tab: chỉ thân bảng cuộn, hàng tiêu đề cố định
@@ -191,7 +232,7 @@ const UnitAttendanceTable = ({
     setPending((previous) => new Set(previous).add(key));
     try {
       await absenceMutation.mutateAsync({
-        formId: unit.formId,
+        formId: (unitOf?.(member) ?? unit).formId,
         request: { employeeId: member.employeeId, date, isAbsent },
       });
     } catch (error) {
@@ -263,7 +304,7 @@ const UnitAttendanceTable = ({
                 aria-label={`${member.fullName} vắng ${attendanceDayLabel(date)}`}
                 checked={isAbsent}
                 disabled={
-                  !unit.canEdit ||
+                  !(unitOf?.(member) ?? unit).canEdit ||
                   !isWorkday ||
                   pending.has(key) ||
                   (!member.isCurrentMember && !isAbsent)
@@ -329,7 +370,7 @@ const UnitAttendanceTable = ({
           }
         >
           <span
-            className={`rounded px-1.5 py-0.5 ${day.minutes > 0 ? "" : ""}`}
+            className={`rounded px-1.5 py-0.5 ${day.minutes > 0 ? "cursor-help" : ""}`}
             style={overloadStyle(day)}
           >
             {day.minutes > 0 ? formatNumber(day.manpower, 2) : "—"}
@@ -366,33 +407,43 @@ const UnitAttendanceTable = ({
               />
             ),
           }}
-          summary={() => (
-            <Table.Summary>
-              {(["absent", "present", "manpower"] as SummaryKind[]).map(
-                (kind) => (
-                  <Table.Summary.Row key={kind} className="bg-bg-layout">
-                    <Table.Summary.Cell index={0} colSpan={2}>
-                      <Typography.Text strong={kind === "manpower"}>
-                        {SUMMARY_LABELS[kind]}
-                      </Typography.Text>
-                    </Table.Summary.Cell>
-                    {dates.map((date, index) =>
-                      summaryCell(kind, date, 2 + index),
+          summary={
+            hideSummary
+              ? undefined
+              : () => (
+                  <Table.Summary>
+                    {(["absent", "present", "manpower"] as SummaryKind[]).map(
+                      (kind) => (
+                        <Table.Summary.Row key={kind} className="bg-bg-layout">
+                          <Table.Summary.Cell index={0} colSpan={2}>
+                            <Typography.Text strong={kind === "manpower"}>
+                              {SUMMARY_LABELS[kind]}
+                            </Typography.Text>
+                          </Table.Summary.Cell>
+                          {dates.map((date, index) =>
+                            summaryCell(kind, date, 2 + index),
+                          )}
+                          <Table.Summary.Cell
+                            index={2 + dates.length}
+                            align="center"
+                          >
+                            {kind === "absent"
+                              ? unit.attendance.absenceCount
+                              : kind === "present"
+                                ? unit.attendance.averagePresent != null
+                                  ? formatNumber(
+                                      unit.attendance.averagePresent,
+                                      2,
+                                    )
+                                  : "—"
+                                : formatNumber(unit.attendance.manpower, 2)}
+                          </Table.Summary.Cell>
+                        </Table.Summary.Row>
+                      ),
                     )}
-                    <Table.Summary.Cell index={2 + dates.length} align="center">
-                      {kind === "absent"
-                        ? unit.attendance.absenceCount
-                        : kind === "present"
-                          ? unit.attendance.averagePresent != null
-                            ? formatNumber(unit.attendance.averagePresent, 2)
-                            : "—"
-                          : formatNumber(unit.attendance.manpower, 2)}
-                    </Table.Summary.Cell>
-                  </Table.Summary.Row>
-                ),
-              )}
-            </Table.Summary>
-          )}
+                  </Table.Summary>
+                )
+          }
         />
       </div>
     </section>
@@ -412,6 +463,14 @@ const AttendanceOverview = ({
   const { containerRef, scrollY } = useTableScrollY();
   const absentOf = (attendance: WorkAttendance, date: string) =>
     attendance.days.find((day) => day.date === date);
+  /**
+   * Nhóm báo cáo theo cá nhân (KHTH, 13/12/2026): mỗi đơn vị = 1 KS → cột "Người", TT số, không có Quân số;
+   * bỏ đơn vị không phân công KS (vd đơn vị nhóm "KHTH"); dòng cuối "Cả nhóm".
+   */
+  const isPersonal = !!sheet.isPersonal;
+  const units = isPersonal
+    ? sheet.units.filter((unit) => unit.members.length > 0)
+    : sheet.units;
 
   const absentCell = (day: WorkAttendanceDay | undefined, isShift: boolean) => {
     if (!day || (!isShift && !day.isWorkday)) return "—";
@@ -430,9 +489,10 @@ const AttendanceOverview = ({
       width: WIDTH.index,
       align: "center",
       fixed: "left",
+      render: (value: string, _, index) => (isPersonal ? index + 1 : value),
     },
     {
-      title: "Tổ/kíp",
+      title: isPersonal ? "Người" : "Tổ/kíp",
       dataIndex: "unitName",
       key: "unitName",
       width: WIDTH.name,
@@ -441,13 +501,17 @@ const AttendanceOverview = ({
         <Typography.Text ellipsis={{ tooltip: value }}>{value}</Typography.Text>
       ),
     },
-    {
-      title: "Quân số",
-      key: "memberCount",
-      width: WIDTH.count,
-      align: "center",
-      render: (_, unit) => unit.attendance.memberCount ?? "—",
-    },
+    ...(isPersonal
+      ? []
+      : ([
+          {
+            title: "Quân số",
+            key: "memberCount",
+            width: WIDTH.count,
+            align: "center",
+            render: (_, unit) => unit.attendance.memberCount ?? "—",
+          },
+        ] as TableColumnsType<WorkAttendanceUnit>)),
     ...sheet.dates.map((date) => ({
       title: (
         <div className="flex flex-col leading-tight">
@@ -468,20 +532,27 @@ const AttendanceOverview = ({
       key: "absenceCount",
       width: WIDTH.count + 16,
       align: "center",
-      // Rê chuột: quân số, có mặt bình quân, nhân lực quy đổi
-      render: (_, unit) => (
-        <Tooltip
-          title={
-            <div className="whitespace-pre-line">
-              {describeAttendance(unit.attendance).join("\n")}
-            </div>
-          }
-        >
-          <span className=" font-semibold">{unit.attendance.absenceCount}</span>
-        </Tooltip>
-      ),
+      // Rê chuột: quân số, có mặt bình quân, nhân lực quy đổi (nhóm cá nhân: chỉ số ngày vắng)
+      render: (_, unit) =>
+        isPersonal ? (
+          <span className="font-semibold">{unit.attendance.absenceCount}</span>
+        ) : (
+          <Tooltip
+            title={
+              <div className="whitespace-pre-line">
+                {describeAttendance(unit.attendance).join("\n")}
+              </div>
+            }
+          >
+            <span className="cursor-help font-semibold">
+              {unit.attendance.absenceCount}
+            </span>
+          </Tooltip>
+        ),
     },
   ];
+  /** Cột đầu của các ô ngày trong dòng tổng (sau TT + tên [+ quân số]). */
+  const firstDayIndex = isPersonal ? 2 : 3;
 
   const scrollX = columns.reduce(
     (total, column) =>
@@ -492,7 +563,7 @@ const AttendanceOverview = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <Typography.Text strong className="text-center">
-        {sheet.title.replace("NHÂN SỰ TỔ", "LƯỢT VẮNG")}
+        {sheet.title.replace(/^NHÂN SỰ( TỔ)?/, "LƯỢT VẮNG")}
       </Typography.Text>
       <div ref={containerRef} className="min-h-0 flex-1 overflow-hidden">
         <Table<WorkAttendanceUnit>
@@ -500,7 +571,7 @@ const AttendanceOverview = ({
           size="small"
           bordered
           columns={columns}
-          dataSource={sheet.units}
+          dataSource={units}
           pagination={false}
           tableLayout="fixed"
           scroll={{ x: scrollX, y: scrollY }}
@@ -513,21 +584,23 @@ const AttendanceOverview = ({
             ),
           }}
           summary={() =>
-            sheet.units.length > 0 ? (
+            units.length > 0 ? (
               <Table.Summary>
                 <Table.Summary.Row className="bg-bg-layout font-semibold">
                   <Table.Summary.Cell index={0} colSpan={2}>
-                    Cả xưởng
+                    {isPersonal ? "Cả nhóm" : "Cả xưởng"}
                   </Table.Summary.Cell>
-                  <Table.Summary.Cell index={2} align="center">
-                    {sheet.total.memberCount ?? "—"}
-                  </Table.Summary.Cell>
+                  {!isPersonal && (
+                    <Table.Summary.Cell index={2} align="center">
+                      {sheet.total.memberCount ?? "—"}
+                    </Table.Summary.Cell>
+                  )}
                   {sheet.dates.map((date, index) => {
                     const day = absentOf(sheet.total, date);
                     return (
                       <Table.Summary.Cell
                         key={date}
-                        index={3 + index}
+                        index={firstDayIndex + index}
                         align="center"
                       >
                         {day && day.absent > 0 ? (
@@ -541,7 +614,7 @@ const AttendanceOverview = ({
                     );
                   })}
                   <Table.Summary.Cell
-                    index={3 + sheet.dates.length}
+                    index={firstDayIndex + sheet.dates.length}
                     align="center"
                   >
                     {sheet.total.absenceCount}

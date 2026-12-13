@@ -1,5 +1,6 @@
 using Server.Modules.WorkReports.DTOs;
 using Server.Modules.WorkReports.Entities;
+using Server.Modules.WorkReports.Repositories.Interfaces;
 using Server.Modules.WorkReports.Services.Interfaces;
 using Server.Shared.Exceptions;
 
@@ -13,7 +14,9 @@ public class WorkReportExportService(
     IWorkPlanService planService,
     IWorkReportService reportService,
     IWorkPlanMaterialService planMaterialService,
-    IWorkReportMaterialService reportMaterialService) : IWorkReportExportService
+    IWorkReportMaterialService reportMaterialService,
+    IWeeklyFormService formService,
+    IWorkWeekRepository weekRepository) : IWorkReportExportService
 {
     public async Task<WorkReportExportFile> ExportAsync(
         WorkReportExportRequest request, CancellationToken cancellationToken)
@@ -25,6 +28,12 @@ public class WorkReportExportService(
             {
                 ["phase"] = ["Chọn xưởng, tuần và giai đoạn (PLAN | REPORT)."],
             });
+        }
+
+        // Nhóm báo cáo theo cá nhân (KHTH, 13/12/2026): file theo mẫu KHTH (báo cáo tuần N + kế hoạch tuần N+1 + tổng hợp)
+        if ((await formService.GetPersonalWorkshopIdsAsync(cancellationToken)).Contains(request.WorkshopId))
+        {
+            return await ExportPersonalAsync(request.WorkshopId, request.WeekId, phase, cancellationToken);
         }
 
         var gridRequest = new WorkReportGridRequest { WorkshopId = request.WorkshopId, WeekId = request.WeekId };
@@ -64,5 +73,52 @@ public class WorkReportExportService(
         return new WorkReportExportFile(
             WorkReportExcelBuilder.BuildFileName(phase, data.WorkshopName, data.Week),
             WorkReportExcelBuilder.Build(data));
+    }
+
+    /// <summary>
+    /// Form cá nhân: đang xem Báo cáo tuần N → báo cáo N + kế hoạch N+1; đang xem Kế hoạch tuần M → báo cáo M−1 + kế hoạch M
+    /// (giống file mẫu "Báo cáo tuần KHTH": A. báo cáo tuần, B. kế hoạch tuần tiếp theo). Dữ liệu qua đúng service của lưới
+    /// (đã lọc theo phạm vi người gọi).
+    /// </summary>
+    private async Task<WorkReportExportFile> ExportPersonalAsync(
+        int workshopId, int weekId, string phase, CancellationToken cancellationToken)
+    {
+        var week = await weekRepository.GetByIdAsync(weekId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy tuần.");
+        var otherStart = week.StartDate.AddDays(phase == WorkReportPhases.Report ? 7 : -7);
+        var otherWeek = (await weekRepository.GetByStartDateRangeAsync(otherStart, otherStart, cancellationToken))
+            .FirstOrDefault();
+        var reportWeekId = phase == WorkReportPhases.Report ? weekId : otherWeek?.Id;
+        var planWeekId = phase == WorkReportPhases.Report ? otherWeek?.Id : weekId;
+        if (reportWeekId is null)
+        {
+            throw new BusinessException("Chưa có tuần báo cáo trước tuần kế hoạch này để xuất.");
+        }
+
+        var reportRequest = new WorkReportGridRequest { WorkshopId = workshopId, WeekId = reportWeekId.Value };
+        var reportGrid = await reportService.GetGridAsync(reportRequest, cancellationToken);
+        var summary = await reportService.GetSummaryAsync(reportRequest, cancellationToken);
+        WorkGridDto<WeeklyPlanFormDto>? planGrid = null;
+        if (planWeekId is { } planId)
+        {
+            planGrid = await planService.GetGridAsync(
+                new WorkReportGridRequest { WorkshopId = workshopId, WeekId = planId }, cancellationToken);
+        }
+
+        if (reportGrid.Forms.Count == 0 && (planGrid?.Forms.Count ?? 0) == 0)
+        {
+            throw new BusinessException("Không có đơn vị nào của nhóm trong tuần này để xuất.");
+        }
+
+        var data = new PersonalExportData(
+            reportGrid.WorkshopName,
+            reportGrid.Week,
+            reportGrid.Forms.Select(x => new WorkReportExportForm(x, x.Items)).ToList(),
+            planGrid?.Week,
+            planGrid?.Forms.Select(x => new WorkReportExportForm(x, x.Items)).ToList() ?? [],
+            summary);
+        return new WorkReportExportFile(
+            WorkReportPersonalExcel.BuildFileName(data),
+            WorkReportPersonalExcel.Build(data));
     }
 }

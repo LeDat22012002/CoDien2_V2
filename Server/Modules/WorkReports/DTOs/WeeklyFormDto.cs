@@ -64,6 +64,9 @@ public abstract class WeeklyFormDto
     /// Xưởng nhập (16) 5S bằng số phút (08/12/2026): ô 5S là số phút, Tổng hợp cộng vào đầu mục mã "5S".
     /// </summary>
     public bool FiveSInMinutes { get; set; }
+
+    /// <summary>Form báo cáo theo cá nhân (nhóm KHTH, 13/12/2026): lưới, tổng hợp riêng theo người.</summary>
+    public bool IsPersonal { get; set; }
 }
 
 public class WeeklyPlanFormDto : WeeklyFormDto
@@ -128,6 +131,43 @@ public class WorkReportSummaryDto
 
     /// <summary>Dòng tổng cộng của bảng phụ Chủ nhật; null khi không có tổ nào.</summary>
     public WorkReportSummaryRowDto? SundayTotal { get; init; }
+
+    /// <summary>Form báo cáo theo cá nhân (nhóm KHTH): FE hiện bảng theo người thay bảng theo tổ/đầu mục.</summary>
+    public bool IsPersonal { get; init; }
+
+    /// <summary>Theo người (chỉ form cá nhân).</summary>
+    public IReadOnlyList<PersonalSummaryRowDto> Persons { get; init; } = [];
+
+    public PersonalSummaryRowDto? PersonTotal { get; init; }
+}
+
+/// <summary>Tổng hợp theo người của form cá nhân (nhóm KHTH, 13/12/2026).</summary>
+public class PersonalSummaryRowDto
+{
+    /// <summary>Người thực hiện; null = dòng của nhóm (trưởng nhóm / người không phân công).</summary>
+    public int? EmployeeId { get; init; }
+
+    /// <summary>Họ tên; dòng của trưởng nhóm hiện tiền tố đơn vị (vd "KHTH").</summary>
+    public string Name { get; init; } = string.Empty;
+
+    public decimal PlannedMinutes { get; init; }
+
+    /// <summary>Thực tế (báo cáo); kế hoạch = null.</summary>
+    public decimal? ActualMinutes { get; init; }
+
+    /// <summary>KH − thực tế (báo cáo), giống chênh lệch của xưởng.</summary>
+    public decimal? DiffMinutes { get; init; }
+
+    /// <summary>Số ngày vắng T2–T7 (tab Nhân sự).</summary>
+    public int AbsentDays { get; init; }
+
+    /// <summary>Định mức = 480 × (6 − ngày vắng); null với dòng của nhóm.</summary>
+    public decimal? NormMinutes { get; init; }
+
+    /// <summary>% so với định mức: báo cáo = thực tế, kế hoạch = KH.</summary>
+    public decimal? NormPercent { get; init; }
+
+    public int ItemCount { get; init; }
 }
 
 public class WorkReportSummaryRowDto

@@ -34,8 +34,18 @@ public class WorkReportImportService(
     IWorkReportAbsenceRepository absenceRepository,
     IWorkPlanItemRepository planItemRepository,
     IWorkReportItemRepository reportItemRepository,
+    IWeeklyFormService formService,
     IUnitOfWork unitOfWork) : IWorkReportImportService
 {
+    /// <summary>Nhóm báo cáo theo cá nhân (KHTH): file mẫu / nhập / dán theo layout riêng làm ở GĐ2 (13/12/2026).</summary>
+    private async Task EnsureNotPersonalAsync(int workshopId, CancellationToken cancellationToken)
+    {
+        if ((await formService.GetPersonalWorkshopIdsAsync(cancellationToken)).Contains(workshopId))
+        {
+            throw new BusinessException("Nhóm báo cáo theo cá nhân chưa hỗ trợ file mẫu / nhập Excel / dán từ Excel, nhập trên web.");
+        }
+    }
+
     /// <summary>Dung lượng file tối đa (10 MB).</summary>
     public const long MaxFileBytes = 10 * 1024 * 1024;
 
@@ -47,6 +57,7 @@ public class WorkReportImportService(
         WorkReportExportRequest request, CancellationToken cancellationToken)
     {
         var phase = NormalizePhase(request.Phase, request.WorkshopId, request.WeekId);
+        await EnsureNotPersonalAsync(request.WorkshopId, cancellationToken);
         var gridRequest = new WorkReportGridRequest { WorkshopId = request.WorkshopId, WeekId = request.WeekId };
         var materialFilter = new WorkshopMaterialFilterRequest { WorkshopId = request.WorkshopId, WeekId = request.WeekId };
 
@@ -115,6 +126,7 @@ public class WorkReportImportService(
         WorkReportImportUploadRequest request, CancellationToken cancellationToken)
     {
         var phase = NormalizePhase(request.Phase, request.WorkshopId, request.WeekId);
+        await EnsureNotPersonalAsync(request.WorkshopId, cancellationToken);
         var file = request.File;
         if (file is null || file.Length == 0)
         {
@@ -232,6 +244,7 @@ public class WorkReportImportService(
         WorkReportPasteRequest request, CancellationToken cancellationToken)
     {
         var phase = NormalizePhase(request.Phase, request.WorkshopId, request.WeekId);
+        await EnsureNotPersonalAsync(request.WorkshopId, cancellationToken);
         var isPlan = phase == WorkReportPhases.Plan;
         var kind = request.Kind?.Trim().ToUpperInvariant();
         if (kind is not (WorkReportPasteKinds.Items or WorkReportPasteKinds.Materials))
@@ -511,6 +524,7 @@ public class WorkReportImportService(
     public async Task<WorkReportImportResultDto> CommitAsync(
         WorkReportImportDataDto data, CancellationToken cancellationToken)
     {
+        await EnsureNotPersonalAsync(data.WorkshopId, cancellationToken);
         var evaluation = await EvaluateAsync(data, null, cancellationToken);
         if (evaluation.Items.Count == 0 && evaluation.Materials.Count == 0)
         {
@@ -546,6 +560,116 @@ public class WorkReportImportService(
         var saved = evaluation.Items.Count + evaluation.Materials.Count;
         result.NotSaved = data.Items.Count + data.Materials.Count - saved;
         return result;
+    }
+
+    public async Task<WorkReportImportResultDto> CommitPersonalPasteAsync(
+        PersonalPasteCommitRequest request, CancellationToken cancellationToken)
+    {
+        var phase = NormalizePhase(request.Phase, request.WorkshopId, request.WeekId);
+        var isPlan = phase == WorkReportPhases.Plan;
+        if (!(await formService.GetPersonalWorkshopIdsAsync(cancellationToken)).Contains(request.WorkshopId))
+        {
+            throw new BusinessException("Chỉ dùng cho nhóm báo cáo theo cá nhân.");
+        }
+
+        if (request.Rows.Count == 0)
+        {
+            throw new BusinessException("Không có dòng nào để lưu.");
+        }
+
+        // Đơn vị của từng dòng phải thuộc nhóm + tuần đang dán; dòng sửa phải thuộc đúng đơn vị đó
+        var formIds = request.Rows.Select(x => x.FormId).Distinct().ToList();
+        foreach (var formId in formIds)
+        {
+            var form = await formRepository.GetByIdAsync(formId, cancellationToken);
+            if (form is null || form.WorkshopId != request.WorkshopId || form.WorkWeekId != request.WeekId)
+            {
+                throw new BusinessException("Dữ liệu dán có đơn vị không thuộc nhóm / tuần đang dán, tải lại trang rồi dán lại.");
+            }
+        }
+
+        var result = new WorkReportImportResultDto();
+        try
+        {
+            await unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                foreach (var row in request.Rows.OrderBy(x => x.Line))
+                {
+                    try
+                    {
+                        await SavePersonalRowAsync(row, isPlan, result, ct);
+                    }
+                    catch (AppException ex)
+                    {
+                        var detail = ex.Errors is { Count: > 0 } errors
+                            ? string.Join(" ", errors.SelectMany(x => x.Value))
+                            : ex.Message;
+                        throw new BusinessException(
+                            $"Không lưu được – hàng {row.Line}: {detail} Chưa có dòng nào được lưu; hãy kiểm tra lại rồi lưu lại.");
+                    }
+                }
+            }, cancellationToken);
+        }
+        finally
+        {
+            WorkReportPlanSync.MarkChanged(formIds);
+        }
+
+        // Báo lại sau khi commit (các service đã báo trong transaction, trang khác có thể tải trước khi lưu xong)
+        foreach (var formId in formIds)
+        {
+            if (await formRepository.GetByIdAsync(formId, cancellationToken) is { } form)
+            {
+                await notifier.FormChangedAsync(form, phase);
+            }
+        }
+
+        return result;
+    }
+
+    private async Task SavePersonalRowAsync(
+        PersonalPasteRowRequest row, bool isPlan, WorkReportImportResultDto result, CancellationToken cancellationToken)
+    {
+        if (isPlan)
+        {
+            var request = row.Plan ?? throw new BusinessException("Thiếu dữ liệu dòng kế hoạch.");
+            if (row.ItemId is { } planId)
+            {
+                var item = await planItemRepository.FindByIdAsync(planId, cancellationToken);
+                if (item is null || item.WeeklyFormId != row.FormId)
+                {
+                    throw new BusinessException("Dòng cần sửa không còn hoặc không thuộc đơn vị này, tải lại rồi dán lại.");
+                }
+
+                await planService.UpdateAsync(planId, request, cancellationToken);
+                result.UpdatedItems++;
+            }
+            else
+            {
+                await planService.CreateAsync(row.FormId, request, cancellationToken);
+                result.CreatedItems++;
+            }
+
+            return;
+        }
+
+        var report = row.Report ?? throw new BusinessException("Thiếu dữ liệu dòng báo cáo.");
+        if (row.ItemId is { } reportId)
+        {
+            var item = await reportItemRepository.FindByIdAsync(reportId, cancellationToken);
+            if (item is null || item.WeeklyFormId != row.FormId)
+            {
+                throw new BusinessException("Dòng cần sửa không còn hoặc không thuộc đơn vị này, tải lại rồi dán lại.");
+            }
+
+            await reportService.UpdateAsync(reportId, report, cancellationToken);
+            result.UpdatedItems++;
+        }
+        else
+        {
+            await reportService.CreateAsync(row.FormId, report, cancellationToken);
+            result.CreatedItems++;
+        }
     }
 
     private Task CommitCoreAsync(

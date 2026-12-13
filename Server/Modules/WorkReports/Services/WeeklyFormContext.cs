@@ -38,6 +38,12 @@ public sealed class WeeklyFormContext
     /// </summary>
     public bool FiveSInMinutes { get; init; }
 
+    /// <summary>
+    /// Form báo cáo theo cá nhân (WorkReportSetting.PersonalWorkshopIds, nhóm KHTH, 13/12/2026): mỗi dòng 1 KS (KTV phụ
+    /// trách), ngày làm / phút mỗi ngày; Tổng hợp theo người.
+    /// </summary>
+    public bool IsPersonal { get; init; }
+
     public bool IsPlan => Phase == WorkReportPhases.Plan;
 
     public PhaseState State => IsPlan ? PlanState : ReportState;

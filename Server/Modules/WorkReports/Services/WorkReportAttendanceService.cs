@@ -19,6 +19,7 @@ public class WorkReportAttendanceService(
     IWorkReportItemRepository reportItemRepository,
     IWorkReportAbsenceRepository absenceRepository,
     IWorkerOptionService workerOptionService,
+    IWorkReportUnitRepository unitRepository,
     IEmployeeService employeeService,
     IWorkWeekService weekService,
     IOrgTreeProvider orgTreeProvider,
@@ -52,6 +53,9 @@ public class WorkReportAttendanceService(
                 cancellationToken))
             .ToLookup(x => x.WorkReportUnitId);
 
+        // Form cá nhân (13/12/2026): nhân sự = KS được phân công đơn vị (mỗi KS 1 đơn vị), không phải cả đội trên sơ đồ
+        var personalEngineers = await GetPersonalEngineersAsync(contexts, cancellationToken);
+
         var units = new List<WorkAttendanceUnitDto>();
         foreach (var context in contexts)
         {
@@ -66,7 +70,10 @@ public class WorkReportAttendanceService(
                 LaborType = form.LaborType,
                 CanEdit = context.CanUpdateNow,
                 Status = context.ReportState.Status,
-                Members = await GetMembersAsync(form.WorkReportUnitId, unitAbsences, cancellationToken),
+                Members = await GetMembersAsync(
+                    form.WorkReportUnitId, unitAbsences,
+                    context.IsPersonal ? personalEngineers[form.WorkReportUnitId].ToHashSet() : null,
+                    cancellationToken),
                 Attendance = WorkAttendanceCalculator.ForUnit(
                     form, week.StartDate, week.EndDate, unitAbsences, works[form.Id], isWholeWeek: true),
             });
@@ -74,15 +81,17 @@ public class WorkReportAttendanceService(
 
         var tree = await orgTreeProvider.GetAsync(cancellationToken);
         var workshopName = tree.GetName(request.WorkshopId);
+        var isPersonal = (await formService.GetPersonalWorkshopIdsAsync(cancellationToken)).Contains(request.WorkshopId);
         return new WorkReportAttendanceSheetDto
         {
             WorkshopId = request.WorkshopId,
             WorkshopName = workshopName,
-            Title = $"NHÂN SỰ TỔ – {workshopName} · Tuần {week.IsoWeek:D2} Tháng {week.LabelMonth:D2}/{week.LabelYear}",
+            Title = $"{(isPersonal ? "NHÂN SỰ" : "NHÂN SỰ TỔ")} – {workshopName} · Tuần {week.IsoWeek:D2} Tháng {week.LabelMonth:D2}/{week.LabelYear}",
             Week = week,
             Dates = WorkAttendanceCalculator.DaysOf(week.StartDate, week.EndDate).ToList(),
             Units = units,
             Total = WorkAttendanceCalculator.Total(units.Select(x => x.Attendance).ToList()),
+            IsPersonal = isPersonal,
         };
     }
 
@@ -96,6 +105,13 @@ public class WorkReportAttendanceService(
         if (request.Date < week.StartDate || request.Date > week.EndDate)
         {
             throw Invalid("date", $"Ngày vắng phải trong tuần {week.IsoWeek:D2} ({week.StartDate:dd/MM} – {week.EndDate:dd/MM/yyyy}).");
+        }
+
+        // Form cá nhân (13/12/2026): KS tự tick ngày vắng của mình; trưởng / phó nhóm, quản lý tick được mọi người
+        if (context.IsPersonal && !WorkItemSupport.IsRowUnrestricted(context.Access.Role)
+            && await employeeService.GetCurrentEmployeeIdAsync(cancellationToken) != request.EmployeeId)
+        {
+            throw new ForbiddenException("Chỉ tick được ngày vắng của chính mình.");
         }
 
         if (!WorkAttendanceCalculator.IsWorkday(request.Date, WorkAttendanceCalculator.IsShift(form.LaborType)))
@@ -120,6 +136,14 @@ public class WorkReportAttendanceService(
             if (members.All(x => x.EmployeeId != request.EmployeeId))
             {
                 throw Invalid("employeeId", "Chỉ đánh vắng được nhân viên thuộc tổ/kíp này trên sơ đồ tổ chức.");
+            }
+
+            // Form cá nhân: chỉ KS được phân công đơn vị này
+            if (context.IsPersonal
+                && (await GetPersonalEngineersAsync([context], cancellationToken))[form.WorkReportUnitId]
+                    .All(id => id != request.EmployeeId))
+            {
+                throw Invalid("employeeId", "Chỉ đánh vắng được kỹ sư được phân công đơn vị này.");
             }
 
             absenceRepository.Add(new WorkReportAbsence
@@ -163,15 +187,35 @@ public class WorkReportAttendanceService(
         await notifier.FormChangedAsync(form, Phase);
     }
 
-    /// <summary>Nhân viên tổ/kíp trên sơ đồ + người có ngày vắng trong tuần nhưng đã rời tổ (giữ để xem lại).</summary>
+    /// <summary>KS đang được phân công của các đơn vị form cá nhân (theo đơn vị).</summary>
+    private async Task<ILookup<int, int>> GetPersonalEngineersAsync(
+        IReadOnlyList<WeeklyFormContext> contexts, CancellationToken cancellationToken)
+    {
+        var unitIds = contexts.Where(x => x.IsPersonal).Select(x => x.Form.WorkReportUnitId).Distinct().ToList();
+        if (unitIds.Count == 0)
+        {
+            return Array.Empty<int>().ToLookup(x => x, x => x);
+        }
+
+        return (await unitRepository.GetActiveEngineersAsync(
+                unitIds, DateOnly.FromDateTime(DateTime.Now), cancellationToken))
+            .ToLookup(x => x.WorkReportUnitId, x => x.EmployeeId);
+    }
+
+    /// <summary>
+    /// Nhân viên tổ/kíp trên sơ đồ + người có ngày vắng trong tuần nhưng đã rời tổ (giữ để xem lại).
+    /// onlyEmployeeIds (form cá nhân): chỉ những người này (KS được phân công).
+    /// </summary>
     private async Task<IReadOnlyList<WorkAttendanceMemberDto>> GetMembersAsync(
-        int unitId, IReadOnlyList<WorkReportAbsence> absences, CancellationToken cancellationToken)
+        int unitId, IReadOnlyList<WorkReportAbsence> absences, IReadOnlySet<int>? onlyEmployeeIds,
+        CancellationToken cancellationToken)
     {
         var absentDates = absences
             .GroupBy(x => x.EmployeeId)
             .ToDictionary(x => x.Key, x => (IReadOnlyList<DateOnly>)x.Select(a => a.AbsenceDate).Distinct().Order().ToList());
 
         var members = (await workerOptionService.GetUnitMembersAsync(unitId, cancellationToken))
+            .Where(x => onlyEmployeeIds is null || onlyEmployeeIds.Contains(x.EmployeeId))
             .Select(x => new WorkAttendanceMemberDto
             {
                 EmployeeId = x.EmployeeId,
@@ -182,6 +226,23 @@ public class WorkReportAttendanceService(
                 AbsentDates = absentDates.GetValueOrDefault(x.EmployeeId, []),
             })
             .ToList();
+
+        // Form cá nhân: KS được phân công nhưng không nằm trong đơn vị trên sơ đồ vẫn hiện để tick vắng
+        if (onlyEmployeeIds is not null)
+        {
+            var assignedMissing = onlyEmployeeIds.Except(members.Select(x => x.EmployeeId)).ToList();
+            if (assignedMissing.Count > 0)
+            {
+                var assigned = await employeeService.GetBriefsAsync(assignedMissing, cancellationToken);
+                members.AddRange(assigned.Select(x => new WorkAttendanceMemberDto
+                {
+                    EmployeeId = x.Id,
+                    EmpCode = x.EmpCode,
+                    FullName = x.FullName,
+                    AbsentDates = absentDates.GetValueOrDefault(x.Id, []),
+                }));
+            }
+        }
 
         var missingIds = absentDates.Keys.Except(members.Select(x => x.EmployeeId)).ToList();
         if (missingIds.Count > 0)

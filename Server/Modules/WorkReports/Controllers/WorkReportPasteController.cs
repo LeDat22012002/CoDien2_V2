@@ -49,4 +49,16 @@ public class WorkReportPasteController(IWorkReportImportService importService) :
         var result = await importService.CommitAsync(data, cancellationToken);
         return Ok(ApiResponse<WorkReportImportResultDto>.Ok(result, "Đã lưu dữ liệu dán từ Excel."));
     }
+
+    /// <summary>
+    /// Nhóm báo cáo theo cá nhân (KHTH, 13/12/2026): lưu các dòng đã xem trước trên web (thêm / sửa) trong 1 transaction,
+    /// lỗi bất kỳ dòng nào thì không lưu gì.
+    /// </summary>
+    [HttpPost("personal-commit")]
+    public async Task<ActionResult<ApiResponse<WorkReportImportResultDto>>> CommitPersonal(
+        PersonalPasteCommitRequest request, CancellationToken cancellationToken)
+    {
+        var result = await importService.CommitPersonalPasteAsync(request, cancellationToken);
+        return Ok(ApiResponse<WorkReportImportResultDto>.Ok(result, "Đã lưu dữ liệu dán từ Excel."));
+    }
 }

@@ -100,6 +100,39 @@ public static class WorkItemRequestValidator
         errors.ThrowIfInvalid();
     }
 
+    /// <summary>
+    /// Form báo cáo theo cá nhân (13/12/2026): (3) nội dung, ghi chú, thứ tự; báo cáo thêm (7) thực tế, (9) kết quả %…
+    /// Ngày làm / phút mỗi ngày / người thực hiện đã kiểm ở WorkItemSupport.PreparePersonalAsync (lỗi gộp vào errors).
+    /// </summary>
+    public static void ValidatePersonal(Dictionary<string, string[]> errors, WorkItemRequestBase request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Description))
+        {
+            errors["description"] = ["Nội dung công việc không được để trống."];
+        }
+        else if (request.Description.Length > DescriptionMaxLength)
+        {
+            errors["description"] = [$"Nội dung công việc tối đa {DescriptionMaxLength} ký tự."];
+        }
+
+        if (request.Note?.Length > NoteMaxLength)
+        {
+            errors["note"] = [$"Ghi chú tối đa {NoteMaxLength} ký tự."];
+        }
+
+        if (request.SortOrder is < 0)
+        {
+            errors["sortOrder"] = ["Thứ tự không được âm."];
+        }
+
+        if (request is ReportItemRequest report)
+        {
+            CollectReportResult(errors, report);
+        }
+
+        errors.ThrowIfInvalid();
+    }
+
     private static void CollectReportResult(Dictionary<string, string[]> errors, ReportItemRequest request)
     {
         CheckMinutes(errors, "actualMinutes", request.ActualMinutes, "Giờ công thực tế", required: false);
@@ -118,7 +151,7 @@ public static class WorkItemRequestValidator
     }
 
     /// <summary>Xưởng nhập 5S bằng số phút: ô 5S không phải số.</summary>
-    public const string FiveSMinutesMessage = "Vui lòng nhập số phút.";
+    public const string FiveSMinutesMessage = "5S nhập số phút (vd 30), không ghi chữ.";
 
     /// <summary>
     /// Xưởng nhập (16) 5S bằng số phút (08/12/2026): chuẩn hóa ô 5S thành số ("30,5" → "30.5"); không phải số / quá lớn →

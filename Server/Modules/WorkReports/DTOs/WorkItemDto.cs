@@ -56,6 +56,11 @@ public abstract class WorkItemDtoBase
     public string? Note { get; set; }
     public int SortOrder { get; set; }
 
+    /// <summary>Form cá nhân (13/12/2026): kiểu ngày (DATES / DAILY), phút/ngày, các ngày làm; null với form xưởng.</summary>
+    public string? DayMode { get; set; }
+    public decimal? MinutesPerDay { get; set; }
+    public IReadOnlyList<DateOnly>? WorkDates { get; set; }
+
     /// <summary>Base64, gửi lại khi sửa để phát hiện người khác đã sửa trước (409).</summary>
     public string RowVersion { get; set; } = string.Empty;
 
@@ -90,8 +95,11 @@ public class WorkReportItemDto : WorkItemDtoBase
     /// <summary>Mã công việc của dòng kế hoạch gốc (báo cáo đánh mã riêng; để đối chiếu). Null = việc phát sinh.</summary>
     public string? PlanCode { get; set; }
 
-    /// <summary>Việc phát sinh (không lấy từ kế hoạch): sửa / xóa được mọi cột.</summary>
+    /// <summary>Việc phát sinh (không lấy từ kế hoạch, không xếp vào mục cố định): sửa / xóa được mọi cột.</summary>
     public bool IsUnplanned { get; set; }
+
+    /// <summary>Form cá nhân: việc không từ kế hoạch nhưng người nhập xếp vào I. Công việc cố định (sửa / xóa được mọi cột).</summary>
+    public bool IsFixed { get; set; }
 
     /// <summary>Dòng từ kế hoạch đã sửa (3)–(10) ở báo cáo: không theo kế hoạch các cột này nữa (07/12/2026).</summary>
     public bool IsPlanEdited { get; set; }
@@ -226,6 +234,13 @@ public abstract class WorkItemRequestBase
 
     /// <summary>Null khi thêm = xếp cuối.</summary>
     public int? SortOrder { get; set; }
+
+    /// <summary>
+    /// Form cá nhân (13/12/2026): kiểu ngày (DATES / DAILY), phút/ngày, các ngày làm (DATES). Form xưởng bỏ qua.
+    /// </summary>
+    public string? DayMode { get; set; }
+    public decimal? MinutesPerDay { get; set; }
+    public List<DateOnly>? WorkDates { get; set; }
 }
 
 public class WorkItemWorkerRequest
@@ -272,6 +287,9 @@ public class ReportItemRequest : WorkItemRequestBase
 
     public string? FiveS { get; set; }
     public string? Explanation { get; set; }
+
+    /// <summary>Form cá nhân: true = xếp vào I. Công việc cố định (việc không từ kế hoạch); null = giữ như cũ (sửa) / phát sinh (thêm).</summary>
+    public bool? IsFixed { get; set; }
 }
 
 public class UpdateReportItemRequest : ReportItemRequest

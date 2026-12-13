@@ -250,3 +250,36 @@ public static class WorkReportImportStatuses
     /// <summary>Không lưu (người dùng bỏ qua, không có quyền, dòng đã xóa trên web…).</summary>
     public const string Skipped = "SKIPPED";
 }
+
+// ===== Dán từ Excel – form báo cáo theo cá nhân (KHTH, 13/12/2026) =====
+
+/// <summary>
+/// Lưu các dòng dán (đã đọc, đoán cột / việc và sửa ở màn xem trước trên web) của nhóm báo cáo theo cá nhân trong 1
+/// transaction: lỗi bất kỳ dòng nào thì không lưu dòng nào.
+/// </summary>
+public class PersonalPasteCommitRequest
+{
+    public int WorkshopId { get; set; }
+    public int WeekId { get; set; }
+
+    /// <summary>PLAN | REPORT.</summary>
+    public string Phase { get; set; } = string.Empty;
+
+    public List<PersonalPasteRowRequest> Rows { get; set; } = [];
+}
+
+/// <summary>1 dòng dán: thêm vào đơn vị FormId (ItemId trống) hoặc sửa dòng ItemId của đơn vị đó.</summary>
+public class PersonalPasteRowRequest
+{
+    /// <summary>Hàng trong vùng dán (1-based), để báo lỗi.</summary>
+    public int Line { get; set; }
+
+    public int FormId { get; set; }
+    public int? ItemId { get; set; }
+
+    /// <summary>Kế hoạch: dữ liệu dòng (sửa: kèm RowVersion).</summary>
+    public UpdatePlanItemRequest? Plan { get; set; }
+
+    /// <summary>Báo cáo: dữ liệu dòng (sửa: kèm RowVersion; IsFixed = thêm vào mục I).</summary>
+    public UpdateReportItemRequest? Report { get; set; }
+}

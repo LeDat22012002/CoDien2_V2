@@ -38,7 +38,9 @@ public static class WorkItemMapper
         var dto = Common<WorkReportItemDto, WorkReportItemWorker>(item, categories, employees, tt);
         var effectiveActual = EffectiveActualMinutes(item);
         dto.PlanItemId = item.PlanItemId;
-        dto.IsUnplanned = item.PlanItemId is null;
+        // Form cá nhân: việc không từ kế hoạch nhưng xếp vào mục cố định (IsFixed) tính như việc theo kế hoạch ở I
+        dto.IsUnplanned = item.PlanItemId is null && !item.IsFixed;
+        dto.IsFixed = item.PlanItemId is null && item.IsFixed;
         dto.IsPlanEdited = item.PlanItemId is not null && item.IsPlanEdited;
         dto.PlannedMinutes = item.PlannedMinutes;
         dto.ActualMinutes = item.ActualMinutes;
@@ -217,6 +219,9 @@ public static class WorkItemMapper
                 .ToList(),
             Note = item.Note,
             SortOrder = item.SortOrder,
+            DayMode = item.DayMode,
+            MinutesPerDay = item.MinutesPerDay,
+            WorkDates = item.WorkDates,
             RowVersion = Convert.ToBase64String(item.RowVersion),
             UpdatedAt = item.UpdatedAt ?? item.CreatedAt,
             UpdatedBy = item.UpdatedBy ?? item.CreatedBy,

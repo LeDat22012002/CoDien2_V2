@@ -63,6 +63,18 @@ public class WeeklyForm : BaseEntity
 
 // ===== Giá trị cố định =====
 
+/// <summary>Kiểu ngày làm của dòng form báo cáo theo cá nhân (13/12/2026).</summary>
+public static class WorkDayModes
+{
+    /// <summary>Chọn 1 hoặc nhiều ngày (WorkDates).</summary>
+    public const string Dates = "DATES";
+
+    /// <summary>Hằng ngày T2–T7 trong tuần (tự trừ ngày vắng).</summary>
+    public const string Daily = "DAILY";
+
+    public static readonly string[] All = [Dates, Daily];
+}
+
 /// <summary>Giai đoạn của form tuần.</summary>
 public static class WorkReportPhases
 {

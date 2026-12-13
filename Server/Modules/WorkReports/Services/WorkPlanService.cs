@@ -77,7 +77,8 @@ public class WorkPlanService(
                     // Start / End: đếm ngày có việc của kíp khi lọc ngày (SummaryCapacity)
                     .Select(x => new SummaryEntry(
                         x.WeeklyFormId, x.WorkCategoryId, x.PlannedMinutes ?? 0, x.StartDate, x.EndDate,
-                        WorkItemMapper.FiveSMinutes(x.FiveS)))
+                        WorkItemMapper.FiveSMinutes(x.FiveS),
+                        x.Engineers.Count > 0 ? x.Engineers[0].EmployeeId : null, x.PlannedMinutes ?? 0))
                     .ToList();
             },
             async formIds => (await materialRepository.GetByFormIdsAsync(formIds, cancellationToken))
@@ -94,7 +95,15 @@ public class WorkPlanService(
         Normalize(request);
         // Xưởng nhập 5S bằng số phút (08/12/2026)
         request.FiveS = WorkItemRequestValidator.ApplyFiveSMinutes(request.FiveS, context.FiveSInMinutes);
-        WorkItemRequestValidator.ValidatePlan(request, context.Week, context.Form.LaborType);
+        if (context.IsPersonal)
+        {
+            // Form cá nhân (13/12/2026): ngày làm, phút mỗi ngày, người thực hiện; tính giờ KH
+            await support.PreparePersonalAsync(request, context, computePlanned: true, cancellationToken);
+        }
+        else
+        {
+            WorkItemRequestValidator.ValidatePlan(request, context.Week, context.Form.LaborType);
+        }
 
         var category = await support.GetUsableCategoryAsync(request.WorkCategoryId, context.Form.WorkshopId, cancellationToken);
         var workers = await support.BuildWorkersAsync(request, context.Form, cancellationToken);
@@ -146,7 +155,15 @@ public class WorkPlanService(
         Normalize(request);
         // Xưởng nhập 5S bằng số phút (08/12/2026)
         request.FiveS = WorkItemRequestValidator.ApplyFiveSMinutes(request.FiveS, context.FiveSInMinutes);
-        WorkItemRequestValidator.ValidatePlan(request, context.Week, context.Form.LaborType);
+        if (context.IsPersonal)
+        {
+            // Form cá nhân (13/12/2026): ngày làm, phút mỗi ngày, người thực hiện; tính giờ KH
+            await support.PreparePersonalAsync(request, context, computePlanned: true, cancellationToken);
+        }
+        else
+        {
+            WorkItemRequestValidator.ValidatePlan(request, context.Week, context.Form.LaborType);
+        }
 
         WorkCategory? newCategory = null;
         if (request.WorkCategoryId != item.WorkCategoryId)

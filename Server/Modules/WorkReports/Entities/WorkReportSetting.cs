@@ -36,6 +36,12 @@ public class WorkReportSetting : BaseEntity
     /// Tổng hợp (kế hoạch: 5S của dòng KH; báo cáo: 5S của dòng đã nhập (12)). Xưởng khác: 5S là chữ, không tính.
     /// </summary>
     public List<int> FiveSMinutesWorkshopIds { get; set; } = [];
+
+    /// <summary>
+    /// Nhóm báo cáo theo cá nhân (13/12/2026, nhóm KHTH): form riêng – mỗi dòng 1 KS, ngày làm / phút mỗi ngày, Tổng hợp
+    /// theo người. Không hiện ở công việc hằng ngày, kế hoạch ngày mai, dashboard, tổng hợp toàn nhà máy.
+    /// </summary>
+    public List<int> PersonalWorkshopIds { get; set; } = [];
 }
 
 // ===== Giá trị mặc định =====

@@ -1,6 +1,7 @@
 import { Empty } from "antd";
 import { useState } from "react";
 import { UnitSheetSlider } from "@/modules/workReports/components/UnitSheetSlider";
+import { PersonalGridTable } from "@/modules/workReports/components/grid/PersonalGridTable";
 import { PlanGridTable } from "@/modules/workReports/components/grid/PlanGridTable";
 import { ReportGridTable } from "@/modules/workReports/components/grid/ReportGridTable";
 import type {
@@ -21,6 +22,8 @@ interface WorkGridViewProps {
   dateRange?: [string, string];
   /** ALL: mọi tổ/kíp trong 1 bảng; SHEET: mỗi tổ/kíp 1 "sheet", chọn ở dãy slider phía trên bảng. */
   layout: WorkGridLayout;
+  /** Form cá nhân (KHTH) ở trang Nhập báo cáo: KS chỉ thấy dòng của mình. */
+  ownRowsOnly?: boolean;
 }
 
 const filterForms = <T extends WeeklyForm>(forms: T[], unitFilter: number[]) =>
@@ -61,6 +64,7 @@ export const WorkGridView = ({
   unitFilter,
   dateRange,
   layout,
+  ownRowsOnly,
 }: WorkGridViewProps) => {
   const [activeFormId, setActiveFormId] = useState<number>();
 
@@ -84,6 +88,17 @@ export const WorkGridView = ({
         ? [activeForm.formId]
         : [],
   );
+
+  // Nhóm báo cáo theo cá nhân (KHTH, 13/12/2026): bảng riêng theo người, không theo đầu mục / sheet tổ
+  if (grid.forms.some((form) => form.isPersonal)) {
+    return (
+      <PersonalGridTable
+        grid={grid}
+        forms={filterItemsByDate<WeeklyForm>(forms, dateRange)}
+        ownRowsOnly={ownRowsOnly}
+      />
+    );
+  }
 
   const table =
     grid.phase === "PLAN" ? (

@@ -63,6 +63,20 @@ public abstract class WorkItemBase<TWorker> : BaseEntity
     /// <summary>(18) Ghi chú.</summary>
     public string? Note { get; set; }
 
+    // ===== Form báo cáo theo cá nhân (nhóm KHTH, 13/12/2026); null với form xưởng =====
+
+    /// <summary>
+    /// Kiểu ngày làm (WorkDayModes): null = như form xưởng (StartDate–EndDate); DATES = các ngày trong WorkDates;
+    /// DAILY = hằng ngày T2–T7 trong tuần (trừ ngày vắng của người thực hiện).
+    /// </summary>
+    public string? DayMode { get; set; }
+
+    /// <summary>Phút mỗi ngày (form cá nhân): giờ KH = phút/ngày × số ngày làm.</summary>
+    public decimal? MinutesPerDay { get; set; }
+
+    /// <summary>Các ngày làm khi DayMode = DATES (cột JSON ["2026-12-14",…]); null với kiểu khác.</summary>
+    public List<DateOnly>? WorkDates { get; set; }
+
     public int SortOrder { get; set; }
 
     /// <summary>rowversion của SQL Server: chống ghi đè khi nhiều người sửa cùng dòng.</summary>

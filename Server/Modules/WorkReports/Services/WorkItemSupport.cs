@@ -6,6 +6,7 @@ using Server.Modules.WorkReports.DTOs;
 using Server.Modules.WorkReports.Entities;
 using Server.Modules.WorkReports.Repositories.Interfaces;
 using Server.Modules.WorkReports.Services.Interfaces;
+using Server.Modules.WorkReports.Validators;
 using Server.Shared.Exceptions;
 
 namespace Server.Modules.WorkReports.Services;
@@ -473,6 +474,153 @@ public class WorkItemSupport(
         item.IsWholeUnit = request.IsWholeUnit;
         SetWorkers(item, workers, createWorker);
         item.ManualWorkerCount = workers.Count > 0 ? null : request.WorkerCount;
+        // Form cá nhân (13/12/2026); form xưởng gửi null
+        item.DayMode = request.DayMode;
+        item.MinutesPerDay = request.MinutesPerDay;
+        item.WorkDates = request.WorkDates;
+    }
+
+    // ===== Form báo cáo theo cá nhân (nhóm KHTH, 13/12/2026) =====
+
+    /// <summary>Giờ KH 1 dòng form cá nhân tối đa (phút): 7 ngày × 1440.</summary>
+    private const decimal MaxPersonalPlannedMinutes = 10080;
+
+    /// <summary>"Hằng ngày" của form cá nhân: T2–T7 của tuần (không tính Chủ nhật).</summary>
+    public static IEnumerable<DateOnly> PersonalWorkdays(DateOnly monday) =>
+        Enumerable.Range(0, 6).Select(monday.AddDays);
+
+    /// <summary>Số ngày tính giờ KH: Hằng ngày = T2–T7 trừ ngày vắng của người thực hiện; chọn ngày = số ngày đã chọn.</summary>
+    public static int PersonalDayCount(
+        string? dayMode, IReadOnlyCollection<DateOnly>? workDates, DateOnly monday, IReadOnlySet<DateOnly> absentDates) =>
+        dayMode == WorkDayModes.Daily
+            ? PersonalWorkdays(monday).Count(x => !absentDates.Contains(x))
+            : workDates?.Count ?? 0;
+
+    /// <summary>Giờ KH form cá nhân = phút/ngày × số ngày.</summary>
+    public static decimal? PersonalPlannedMinutes(decimal? minutesPerDay, int days) =>
+        minutesPerDay is { } minutes ? Math.Round(minutes * days, 2) : null;
+
+    /// <summary>
+    /// Dòng form cá nhân (thay ValidatePlan / ValidateReport): chuẩn hóa kiểu ngày (DATES: các ngày trong tuần → Start/End
+    /// = ngày đầu / cuối; DAILY: T2–T7), phút mỗi ngày, người thực hiện = 1 KTV (KS chỉ nhập việc của mình, quản lý chọn
+    /// được người khác), bỏ thiết bị / người thực hiện kiểu tổ; giờ KH = tổng phút người nhập tự ghi (13/12/2026).
+    /// </summary>
+    public async Task PreparePersonalAsync(
+        WorkItemRequestBase request, WeeklyFormContext context, bool computePlanned, CancellationToken cancellationToken)
+    {
+        var week = context.Week;
+        var errors = new Dictionary<string, string[]>();
+
+        // Không dùng ở form cá nhân
+        request.EquipmentCode = null;
+        request.EquipmentName = null;
+        request.Workers = [];
+        request.IsWholeUnit = false;
+        request.WholeGroupOrgUnitIds = null;
+        request.WorkerCount = null;
+
+        request.DayMode = request.DayMode?.Trim().ToUpperInvariant();
+        if (request.DayMode == WorkDayModes.Daily)
+        {
+            request.WorkDates = null;
+            request.StartDate = week.StartDate;
+            request.EndDate = week.StartDate.AddDays(5);
+        }
+        else if (request.DayMode == WorkDayModes.Dates)
+        {
+            var dates = (request.WorkDates ?? []).Distinct().Order().ToList();
+            if (dates.Count == 0)
+            {
+                errors["workDates"] = ["Chọn ít nhất 1 ngày làm."];
+            }
+            else if (dates.Any(x => x < week.StartDate || x > week.EndDate))
+            {
+                errors["workDates"] = [$"Ngày làm phải trong tuần {week.StartDate:dd/MM} – {week.EndDate:dd/MM/yyyy}."];
+            }
+            else
+            {
+                request.WorkDates = dates;
+                request.StartDate = dates[0];
+                request.EndDate = dates[^1];
+            }
+        }
+        else
+        {
+            errors["dayMode"] = ["Chọn ngày làm: 1 ngày, nhiều ngày hoặc Hằng ngày."];
+        }
+
+        // (6) Giờ KH (13/12/2026): người nhập tự tính tổng phút cả dòng (kể cả Hằng ngày), Server không nhân / trừ ngày vắng
+        request.MinutesPerDay = null;
+        var plannedMinutes = request switch
+        {
+            PlanItemRequest plan => plan.PlannedMinutes,
+            ReportItemRequest report => report.PlannedMinutes,
+            _ => null,
+        };
+        if (plannedMinutes is not { } planned || planned <= 0)
+        {
+            errors["plannedMinutes"] = ["Nhập tổng số phút kế hoạch (lớn hơn 0)."];
+        }
+        else if (planned > MaxPersonalPlannedMinutes)
+        {
+            errors["plannedMinutes"] = [$"Số phút kế hoạch tối đa {MaxPersonalPlannedMinutes:N0}."];
+        }
+        else
+        {
+            switch (request)
+            {
+                case PlanItemRequest plan:
+                    plan.PlannedMinutes = Math.Round(planned, 2);
+                    break;
+                case ReportItemRequest report:
+                    report.PlannedMinutes = Math.Round(planned, 2);
+                    break;
+            }
+        }
+
+        // Người thực hiện = KTV phụ trách dòng, 1 người; trống = người nhập
+        var me = await employeeService.GetCurrentEmployeeIdAsync(cancellationToken);
+        var ids = request.EngineerIds?.Distinct().ToList() ?? [];
+        int? assignee = ids.Count == 1 ? ids[0] : ids.Count == 0 ? me : null;
+        if (ids.Count > 1)
+        {
+            errors["engineerIds"] = ["Mỗi dòng 1 người thực hiện."];
+        }
+        else if (assignee is null)
+        {
+            errors["engineerIds"] = ["Chọn người thực hiện."];
+        }
+        else if (!IsRowUnrestricted(context.Access.Role) && assignee != me)
+        {
+            throw new ForbiddenException("Chỉ nhập được việc của chính mình (người thực hiện là bạn).");
+        }
+        else
+        {
+            request.EngineerIds = [assignee.Value];
+        }
+
+        // Đầu mục: form cá nhân không chọn đầu mục → đầu mục đầu tiên dùng được ở nhóm (vd "CV" áp dụng riêng nhóm)
+        if (request.WorkCategoryId <= 0)
+        {
+            var category = (await categoryRepository.GetListAsync(includeInactive: false, cancellationToken))
+                .Where(x => WeeklyFormService.IsCategoryUsable(x, context.Form.WorkshopId))
+                .OrderBy(x => x.Workshops.Count == 0) // ưu tiên đầu mục áp dụng riêng nhóm
+                .ThenBy(x => x.SortOrder).ThenBy(x => x.Id)
+                .FirstOrDefault();
+            if (category is null)
+            {
+                errors["workCategoryId"] =
+                    ["Nhóm chưa có đầu mục công việc: tạo 1 đầu mục áp dụng riêng cho nhóm (vd mã CV) ở tab Đầu mục."];
+            }
+            else
+            {
+                request.WorkCategoryId = category.Id;
+            }
+        }
+
+        WorkItemRequestValidator.ValidatePersonal(errors, request);
+        // computePlanned: giữ tham số cho chỗ gọi cũ; giờ KH do người nhập (đã kiểm tra ở trên)
+        _ = computePlanned;
     }
 
     /// <summary>Ghi lại danh sách người thực hiện nếu có thay đổi (bảng con, xóa cứng).</summary>

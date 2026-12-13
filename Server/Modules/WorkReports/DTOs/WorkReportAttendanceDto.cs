@@ -75,6 +75,12 @@ public class WorkReportAttendanceSheetDto
 
     /// <summary>Cả xưởng (các tổ/kíp đang hiện), cả tuần.</summary>
     public WorkAttendanceDto Total { get; init; } = new();
+
+    /// <summary>
+    /// Nhóm báo cáo theo cá nhân (KHTH, 13/12/2026): mỗi đơn vị = 1 KS; tiêu đề "NHÂN SỰ – …", web ẩn dòng Vắng / Có mặt /
+    /// Quy đổi và tên đơn vị khi chỉ có 1 người.
+    /// </summary>
+    public bool IsPersonal { get; init; }
 }
 
 public class WorkAttendanceUnitDto

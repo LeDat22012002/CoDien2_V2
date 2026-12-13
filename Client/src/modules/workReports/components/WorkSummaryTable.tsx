@@ -19,6 +19,7 @@ import {
   type ShareSlice,
 } from "@/modules/workReports/components/public/DashboardCharts";
 import { useWorkReportSummary } from "@/modules/workReports/hooks/useWorkReportQueries";
+import { PersonalSummaryTable } from "@/modules/workReports/components/PersonalSummaryTable";
 import type {
   WorkReportFilter,
   WorkReportSummary,
@@ -81,7 +82,9 @@ const manpowerTooltip = (row: WorkReportSummaryRow) => {
 const SUNDAY_EMPTY = "-";
 
 /** Chú thích tiêu đề cột Nhân lực CN (06/12/2026, Server/Docs/HUONG_DAN_CHU_NHAT_HC.md). */
-const SUNDAY_HINT = "Nhân lực chủ nhật";
+const SUNDAY_HINT =
+  "Tổ hành chính: bảng này chỉ tính thứ 2 → thứ 7. Chủ nhật tính riêng: nhân lực CN = giờ công Chủ nhật ÷ 450 phút " +
+  "(xem bảng Giờ công Chủ nhật bên dưới). Kíp: Chủ nhật là ca bình thường, đã nằm trong bảng.";
 
 const formatSunday = (value?: number | null) =>
   value == null ? SUNDAY_EMPTY : formatNumber(value, 2);
@@ -201,7 +204,7 @@ const SundaySummaryTable = ({ summary }: { summary: WorkReportSummary }) => {
       ),
     },
     {
-      title: "Nhân lực ngày CN",
+      title: "Nhân lực 1 ngày CN",
       dataIndex: "manpower",
       key: "manpower",
       width: WIDTH.manpower,
@@ -227,7 +230,7 @@ const SundaySummaryTable = ({ summary }: { summary: WorkReportSummary }) => {
   return (
     <div className="flex min-w-0 shrink-0 flex-col gap-1">
       <Typography.Text strong className="text-center">
-        Giờ công Chủ nhật (Tổ HC)
+        Giờ công Chủ nhật (tổ hành chính)
       </Typography.Text>
       <Table<WorkReportSummaryRow>
         rowKey={(row) => row.formId ?? row.unitName}
@@ -314,6 +317,9 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       />
     );
   }
+
+  // Nhóm báo cáo theo cá nhân (KHTH, 13/12/2026): tổng hợp theo người (KH, thực tế, định mức)
+  if (summary?.isPersonal) return <PersonalSummaryTable summary={summary} />;
 
   const columns: TableColumnsType<WorkReportSummaryRow> = [
     {
@@ -408,7 +414,7 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       // Tổ HC: Chủ nhật tách riêng (phút CN ÷ 450); kíp / tổ không đi CN: "-"
       title: (
         <Tooltip title={SUNDAY_HINT}>
-          <span className=" text-error">Nhân lực CN</span>
+          <span className="cursor-help text-error">Nhân lực CN</span>
         </Tooltip>
       ),
       dataIndex: "sundayManpower",
@@ -540,7 +546,7 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
                       >
                         <Tooltip title={manpowerTooltip(summary.total)}>
                           <span
-                            className=" rounded px-1.5 py-0.5"
+                            className="cursor-help rounded px-1.5 py-0.5"
                             style={
                               summary.total.attendance?.isOverloaded
                                 ? { background: token.colorErrorBg }

@@ -56,6 +56,7 @@ import type {
   WorkReportPhase,
 } from "@/modules/workReports/types/workReports";
 import { PasteExcelButton } from "./import/PasteExcelButton";
+import { PersonalPasteButton } from "./import/PersonalPasteButton";
 
 type TabKey = "grid" | "summary" | "materials" | "attendance" | "units";
 
@@ -295,8 +296,22 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
   // Lưới cũng dùng ở tab Vật tư (tổ/kíp cho nút Dán từ Excel, ảnh vật tư). Luôn bật (không tắt theo tab) để
   // quay lại Bảng công việc không phải chờ tải; tab đã mở được giữ nguyên (không destroyOnHidden) nên không vẽ lại.
   const gridQuery = useWorkGrid(filter);
+  /**
+   * Nhóm báo cáo theo cá nhân (KHTH, 13/12/2026): không dùng Vật tư; Nhập / Dán / Xuất Excel, Xuất ảnh chưa có layout
+   * KHTH (GĐ2) nên ẩn. Mở link ?tab=materials của nhóm này thì về Bảng công việc.
+   */
+  const isPersonalGrid = !!gridQuery.data?.forms.some(
+    (form) => form.isPersonal,
+  );
+  // Trang công khai (Chi tiết tuần) của nhóm cá nhân: không có tab Nhân sự
+  const hideAttendance = isPersonalGrid && mode === "factory";
+  const activeTab: TabKey =
+    (isPersonalGrid && tab === "materials") ||
+    (hideAttendance && tab === "attendance")
+      ? "grid"
+      : tab;
   const materialsQuery = useWorkshopMaterials(
-    tab === "materials" ? filter : undefined,
+    tab === "materials" && !isPersonalGrid ? filter : undefined,
   );
 
   const updateParams = (
@@ -376,14 +391,23 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
         workingWeek.isoYear + 1,
       ].map((value) => ({ value, label: `Năm ${value}` }))
     : [];
+  // Nhóm cá nhân, tab Tổng hợp: bỏ đơn vị nhóm (vd "KHTH", không phân công KS) khỏi ô lọc người
+  const groupUnitIds = new Set(
+    isPersonalGrid && tab === "summary"
+      ? (gridQuery.data?.forms ?? [])
+          .filter((form) => form.engineers.length === 0)
+          .map((form) => form.unitId)
+      : [],
+  );
   const unitOptions = workshop.units
-    .filter((unit) => unit.canView)
+    .filter((unit) => unit.canView && !groupUnitIds.has(unit.unitId))
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((unit) => ({ value: unit.unitId, label: unit.displayName }));
 
   // Nút Dán từ Excel đang hiện (tab Bảng công việc / Vật tư, có tổ/kíp thêm / sửa được): bật bài hướng dẫn Dán
   const canPaste =
     mode !== "factory" &&
+    !isPersonalGrid &&
     (tab === "grid" || tab === "materials") &&
     !!gridQuery.data?.forms.some((form) => form.canCreate || form.canUpdate);
 
@@ -490,6 +514,7 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
         />
       </Tooltip>
       {/* Xuất Excel xưởng / tuần / giai đoạn đang xem: cần quyền work-reports.export (trang công khai không có) */}
+      {/* Nhóm cá nhân (KHTH): Server xuất theo mẫu KHTH (báo cáo tuần + kế hoạch tuần tiếp theo + tổng hợp) */}
       {mode !== "factory" &&
         scopeQuery.data?.canExport &&
         workshopId &&
@@ -502,6 +527,7 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
         )}
       {/* Nhập Excel: cần quyền work-reports.import */}
       {mode !== "factory" &&
+        !isPersonalGrid &&
         scopeQuery.data?.canImport &&
         workshopId &&
         weekId && (
@@ -521,6 +547,7 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
         <WorkReportGuideButton
           available={{
             "import-excel": !!(
+              !isPersonalGrid &&
               scopeQuery.data?.canImport &&
               workshopId &&
               weekId
@@ -556,7 +583,7 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
         mode="multiple"
         allowClear
         aria-label="Lọc tổ/kíp"
-        placeholder="Tất cả tổ/kíp"
+        placeholder={isPersonalGrid ? "Tất cả người" : "Tất cả tổ/kíp"}
         value={unitFilter}
         onChange={(unitIds: number[]) =>
           setUnitFilterState({ workshopId, unitIds })
@@ -653,31 +680,43 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
         unitFilter={unitFilter}
         dateRange={dateRangeText}
         layout={gridLayout}
+        ownRowsOnly={mode === "submit"}
       />
     );
   };
 
   // Xuất ảnh PNG bảng công việc / vật tư: theo đúng lọc tổ/kíp và ngày đang chọn, không có cột Thao tác
-  const exportImageButton =
-    tab === "grid" && gridQuery.data ? (
-      <ExportGridImageButton
-        grid={gridQuery.data}
-        unitIds={unitFilter}
-        dateRange={dateRangeText}
-      />
-    ) : tab === "materials" && gridQuery.data ? (
-      <ExportMaterialImageButton
-        grid={gridQuery.data}
-        materials={materialsQuery.data}
-        unitIds={unitFilter}
-        dateRange={dateRangeText}
-      />
-    ) : undefined;
+  // Nhóm báo cáo theo cá nhân (KHTH): chưa có ảnh theo layout KHTH nên không có nút
+  const exportImageButton = isPersonalGrid ? undefined : tab === "grid" &&
+    gridQuery.data ? (
+    <ExportGridImageButton
+      grid={gridQuery.data}
+      unitIds={unitFilter}
+      dateRange={dateRangeText}
+    />
+  ) : tab === "materials" && gridQuery.data ? (
+    <ExportMaterialImageButton
+      grid={gridQuery.data}
+      materials={materialsQuery.data}
+      unitIds={unitFilter}
+      dateRange={dateRangeText}
+    />
+  ) : undefined;
 
   // Dán từ Excel (1 tổ/kíp): công việc ở Bảng công việc, vật tư ở tab Vật tư; trang công khai chỉ xem nên không có.
   // Nút tự ẩn khi không có tổ/kíp nào đang thêm / sửa được
-  const pasteButton =
+  // Nhóm cá nhân (KHTH): dán theo cột file mẫu KHTH ở Bảng công việc (xử lý ở web, lưu bằng API thêm / sửa dòng)
+  const personalPasteButton =
     mode !== "factory" &&
+    isPersonalGrid &&
+    activeTab === "grid" &&
+    gridQuery.data ? (
+      <PersonalPasteButton grid={gridQuery.data} />
+    ) : undefined;
+  const pasteButton =
+    personalPasteButton ??
+    (mode !== "factory" &&
+    !isPersonalGrid &&
     (tab === "grid" || tab === "materials") &&
     filter &&
     gridQuery.data ? (
@@ -694,7 +733,7 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
             : undefined
         }
       />
-    ) : undefined;
+    ) : undefined);
 
   const tabBarExtra =
     dateFilterPicker ||
@@ -719,7 +758,7 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
         {toolbar}
         <div className="flex min-h-0 flex-1 flex-col rounded-md bg-bg-container px-3 pb-2 md:px-4 md:pb-3">
           <Tabs
-            activeKey={tab}
+            activeKey={activeTab}
             onChange={(key) =>
               updateParams({ tab: key === "grid" ? undefined : key })
             }
@@ -736,21 +775,26 @@ export const WorkReportWorkspace = ({ mode }: WorkReportWorkspaceProps) => {
                   <Skeleton active />
                 ),
               },
-              {
-                key: "materials",
-                label: "Vật tư ",
-                children: filter ? (
-                  <MemoWorkshopMaterialTable
-                    filter={filter}
-                    unitFilter={unitFilter}
-                    dateRange={dateRangeText}
-                  />
-                ) : (
-                  <Skeleton active />
-                ),
-              },
+              // Nhóm báo cáo theo cá nhân (KHTH): không có Vật tư
+              ...(isPersonalGrid
+                ? []
+                : [
+                    {
+                      key: "materials",
+                      label: "Vật tư ",
+                      children: filter ? (
+                        <MemoWorkshopMaterialTable
+                          filter={filter}
+                          unitFilter={unitFilter}
+                          dateRange={dateRangeText}
+                        />
+                      ) : (
+                        <Skeleton active />
+                      ),
+                    },
+                  ]),
               // Nhân sự tổ: tick vắng, có mặt so với nhân lực quy đổi (chỉ Báo cáo tuần; trang công khai chỉ xem)
-              ...(phase === "REPORT"
+              ...(phase === "REPORT" && !hideAttendance
                 ? [
                     {
                       key: "attendance",

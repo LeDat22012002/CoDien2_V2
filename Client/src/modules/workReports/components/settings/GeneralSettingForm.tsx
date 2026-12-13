@@ -29,6 +29,7 @@ interface SettingFormValues {
   warnDaysBefore: number;
   publicWorkshopIds: number[];
   fiveSMinutesWorkshopIds: number[];
+  personalWorkshopIds: number[];
 }
 
 /** So 2 danh sách Id không phân biệt thứ tự. */
@@ -102,6 +103,7 @@ export const GeneralSettingForm = () => {
         values.fiveSMinutesWorkshopIds,
         setting.fiveSMinutesWorkshopIds,
       ) ||
+      !sameIds(values.personalWorkshopIds, setting.personalWorkshopIds) ||
       values.deadlineTime?.format("HH:mm") !==
         toHourMinute(setting.deadlineTime));
 
@@ -116,6 +118,7 @@ export const GeneralSettingForm = () => {
         warnDaysBefore: formValues.warnDaysBefore,
         publicWorkshopIds: formValues.publicWorkshopIds ?? [],
         fiveSMinutesWorkshopIds: formValues.fiveSMinutesWorkshopIds ?? [],
+        personalWorkshopIds: formValues.personalWorkshopIds ?? [],
       });
       notify.success("Đã lưu cấu hình.");
     } catch (error) {
@@ -137,6 +140,7 @@ export const GeneralSettingForm = () => {
         warnDaysBefore: setting.warnDaysBefore,
         publicWorkshopIds: setting.publicWorkshopIds,
         fiveSMinutesWorkshopIds: setting.fiveSMinutesWorkshopIds ?? [],
+        personalWorkshopIds: setting.personalWorkshopIds ?? [],
       }}
     >
       <Alert
@@ -240,6 +244,25 @@ export const GeneralSettingForm = () => {
               placeholder="Không xưởng nào"
               loading={scopeQuery.isLoading}
               optionFilterProp="label"
+              options={(scopeQuery.data?.workshops ?? []).map((workshop) => ({
+                value: workshop.workshopId,
+                label: workshop.workshopName,
+              }))}
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24}>
+          <Form.Item
+            name="personalWorkshopIds"
+            label="Nhóm báo cáo theo cá nhân"
+            extra="Nhóm như Kế hoạch tổng hợp: KS tự nhập việc của mình (chọn ngày / hằng ngày × phút), tổng hợp theo người so với định mức 480 phút × ngày có mặt. Không hiện ở Công việc hằng ngày, Kế hoạch ngày mai, Dashboard và không cộng vào nhà máy."
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              placeholder="Không nhóm nào"
+              loading={scopeQuery.isLoading}
+              showSearch={{ optionFilterProp: "label" }}
               options={(scopeQuery.data?.workshops ?? []).map((workshop) => ({
                 value: workshop.workshopId,
                 label: workshop.workshopName,

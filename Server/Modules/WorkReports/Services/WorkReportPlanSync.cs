@@ -199,6 +199,8 @@ public class WorkReportPlanSync(
         var planMaterials = await planMaterialRepository.GetByFormIdsAsync(formIds, cancellationToken);
         var reportMaterials = (await reportMaterialRepository.FindPlanLinkedByFormIdsAsync(formIds, cancellationToken)).ToList();
         var absentWorkers = await LoadAbsentWorkersAsync(forms, planItems, cancellationToken);
+        // Form cá nhân "Hằng ngày" (13/12/2026): giờ KH báo cáo trừ ngày vắng của người thực hiện
+        var personalPlanned = await LoadPersonalPlannedAsync(planItems, cancellationToken);
         // Dòng báo cáo người dùng đã xóa (07/12/2026): không tạo lại
         var deletedPlanIds = await reportItemRepository.GetDeletedPlanItemIdsAsync(formIds, cancellationToken);
 
@@ -228,7 +230,7 @@ public class WorkReportPlanSync(
                     SortOrder = plan.SortOrder,
                     Note = plan.Note,
                 };
-                CopyFromPlan(report, plan, absentWorkers);
+                CopyFromPlan(report, plan, absentWorkers, personalPlanned);
                 reportItemRepository.Add(report);
                 reportByPlan[plan.Id] = report;
                 needCode.Add(report);
@@ -237,7 +239,7 @@ public class WorkReportPlanSync(
             }
 
             var oldCategoryId = report.WorkCategoryId;
-            if (CopyFromPlan(report, plan, absentWorkers))
+            if (CopyFromPlan(report, plan, absentWorkers, personalPlanned))
             {
                 changed.Add(plan.WeeklyFormId);
                 if (report.WorkCategoryId != oldCategoryId)
@@ -477,8 +479,41 @@ public class WorkReportPlanSync(
         return result;
     }
 
+    /// <summary>
+    /// Form cá nhân, dòng "Hằng ngày": giờ KH = phút/ngày × (T2–T7 trừ ngày vắng của người thực hiện) theo ngày vắng hiện
+    /// tại (KS tick vắng ở tab Nhân sự → lần đồng bộ sau tính lại).
+    /// </summary>
+    private async Task<IReadOnlyDictionary<int, decimal?>> LoadPersonalPlannedAsync(
+        IReadOnlyList<WorkPlanItem> planItems, CancellationToken cancellationToken)
+    {
+        // Chỉ dòng cũ còn lưu phút/ngày; từ 13/12/2026 người nhập tự ghi tổng phút (MinutesPerDay = null) → chép nguyên KH
+        var daily = planItems
+            .Where(x => x.DayMode == WorkDayModes.Daily && x.MinutesPerDay != null && x.Engineers.Count > 0)
+            .ToList();
+        if (daily.Count == 0)
+        {
+            return new Dictionary<int, decimal?>();
+        }
+
+        var employeeIds = daily.Select(x => x.Engineers[0].EmployeeId).Distinct().ToList();
+        var absences = await absenceRepository.GetByEmployeesAsync(
+            employeeIds, daily.Min(x => x.StartDate), daily.Max(x => x.EndDate), cancellationToken);
+        var byEmployee = absences
+            .GroupBy(x => x.EmployeeId)
+            .ToDictionary(x => x.Key, x => (IReadOnlySet<DateOnly>)x.Select(a => a.AbsenceDate).ToHashSet());
+
+        return daily.ToDictionary(
+            x => x.Id,
+            x => WorkItemSupport.PersonalPlannedMinutes(
+                x.MinutesPerDay,
+                WorkItemSupport.PersonalDayCount(
+                    x.DayMode, x.WorkDates, x.StartDate,
+                    byEmployee.GetValueOrDefault(x.Engineers[0].EmployeeId) ?? new HashSet<DateOnly>())));
+    }
+
     private static bool CopyFromPlan(
-        WorkReportItem report, WorkPlanItem plan, IReadOnlySet<(int PlanItemId, int EmployeeId)> absentWorkers)
+        WorkReportItem report, WorkPlanItem plan, IReadOnlySet<(int PlanItemId, int EmployeeId)> absentWorkers,
+        IReadOnlyDictionary<int, decimal?> personalPlanned)
     {
         var changed = false;
 
@@ -491,7 +526,10 @@ public class WorkReportPlanSync(
             }
         }
 
-        Set(report.PlannedMinutes, plan.PlannedMinutes, v => report.PlannedMinutes = v);
+        // Form cá nhân "Hằng ngày": giờ KH trừ ngày vắng hiện tại
+        Set(report.PlannedMinutes,
+            personalPlanned.TryGetValue(plan.Id, out var personal) ? personal : plan.PlannedMinutes,
+            v => report.PlannedMinutes = v);
 
         // (15) GPLV, (16) 5S: giá trị mặc định từ kế hoạch; ô báo cáo đã sửa (khác giá trị chép lần trước) thì giữ
         if (string.Equals(report.WorkPermit, report.PlanWorkPermit, StringComparison.Ordinal))
@@ -521,6 +559,16 @@ public class WorkReportPlanSync(
         Set(report.StartDate, plan.StartDate, v => report.StartDate = v);
         Set(report.EndDate, plan.EndDate, v => report.EndDate = v);
         Set(report.IsWholeUnit, plan.IsWholeUnit, v => report.IsWholeUnit = v);
+
+        // Form cá nhân (13/12/2026): kiểu ngày, phút mỗi ngày, các ngày làm
+        Set(report.DayMode, plan.DayMode, v => report.DayMode = v);
+        Set(report.MinutesPerDay, plan.MinutesPerDay, v => report.MinutesPerDay = v);
+        if ((report.WorkDates is null) != (plan.WorkDates is null)
+            || !(report.WorkDates ?? []).SequenceEqual(plan.WorkDates ?? []))
+        {
+            report.WorkDates = plan.WorkDates?.ToList();
+            changed = true;
+        }
 
         if (!report.WholeGroups.Select(x => (x.OrgUnitId, x.Name))
                 .SequenceEqual(plan.WholeGroups.Select(x => (x.OrgUnitId, x.Name))))

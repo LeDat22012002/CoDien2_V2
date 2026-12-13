@@ -18,7 +18,8 @@ public class WorkReportDashboardService(
     IWorkPlanMaterialRepository planMaterialRepository,
     IWorkReportMaterialRepository reportMaterialRepository,
     IWorkWeekRepository weekRepository,
-    IWorkWeekService weekService) : IWorkReportDashboardService
+    IWorkWeekService weekService,
+    IWeeklyFormService formService) : IWorkReportDashboardService
 {
     public Task<DailyWorkDto<WeeklyReportFormDto>> GetDailyReportAsync(DateOnly date, CancellationToken cancellationToken) =>
         GetDailyAsync<WeeklyReportFormDto>(
@@ -305,7 +306,12 @@ public class WorkReportDashboardService(
             throw new ForbiddenException("Chỉ dùng cho trang công khai.");
         }
 
-        return (await scopeService.GetMyScopeAsync(cancellationToken)).Workshops;
+        // Nhóm báo cáo theo cá nhân (KHTH, 13/12/2026): chỉ xem ở tab chi tiết tuần, không vào công việc hằng ngày,
+        // kế hoạch ngày mai, dashboard / tổng nhà máy
+        var personalIds = await formService.GetPersonalWorkshopIdsAsync(cancellationToken);
+        return (await scopeService.GetMyScopeAsync(cancellationToken)).Workshops
+            .Where(x => !personalIds.Contains(x.WorkshopId))
+            .ToList();
     }
 
     private async Task<WorkWeek?> FindWeekAsync(DateOnly date, CancellationToken cancellationToken)

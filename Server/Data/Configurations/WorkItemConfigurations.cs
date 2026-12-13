@@ -24,6 +24,11 @@ internal static class WorkItemConfigurationHelper
         builder.Property(x => x.Note).HasMaxLength(500);
         builder.Property(x => x.RowVersion).IsRowVersion();
 
+        // Form báo cáo theo cá nhân (13/12/2026): null với form xưởng
+        builder.Property(x => x.DayMode).HasMaxLength(10).IsUnicode(false);
+        builder.Property(x => x.MinutesPerDay).HasPrecision(10, 2);
+        builder.Property(x => x.WorkDates).IsUnicode(false);
+
         // KTV phụ trách dòng: cột JSON nvarchar(max) [{"EmployeeId":1,"FullName":"…"}]
         builder.OwnsMany(x => x.Engineers, engineer =>
         {

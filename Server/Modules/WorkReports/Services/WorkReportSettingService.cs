@@ -40,6 +40,12 @@ public class WorkReportSettingService(
             setting.PublicWorkshopIds = await ToWorkshopIdsAsync(publicIds, "publicWorkshopIds", cancellationToken);
         }
 
+        if (request.PersonalWorkshopIds is { } personalIds)
+        {
+            setting.PersonalWorkshopIds =
+                await ToWorkshopIdsAsync(personalIds, "personalWorkshopIds", cancellationToken);
+        }
+
         if (request.FiveSMinutesWorkshopIds is { } fiveSIds)
         {
             setting.FiveSMinutesWorkshopIds =
@@ -67,6 +73,7 @@ public class WorkReportSettingService(
         DeadlineDescription = WorkWeekCalculator.DescribeDeadline(setting),
         PublicWorkshopIds = setting.PublicWorkshopIds,
         FiveSMinutesWorkshopIds = setting.FiveSMinutesWorkshopIds,
+        PersonalWorkshopIds = setting.PersonalWorkshopIds,
     };
 
     /// <summary>Chỉ nhận xưởng (đơn vị cấp 1) đang hoạt động; lưu theo thứ tự xưởng trên sơ đồ.</summary>

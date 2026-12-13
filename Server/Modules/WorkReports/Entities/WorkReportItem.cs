@@ -17,6 +17,12 @@ public class WorkReportItem : WorkItemBase<WorkReportItemWorker>
     /// </summary>
     public bool IsPlanEdited { get; set; }
 
+    /// <summary>
+    /// Form cá nhân (KHTH, 13/12/2026): việc phát sinh (không có PlanItemId) người nhập xếp vào I. Công việc cố định
+    /// (nhập tay / dán vào mục I khi không lập kế hoạch trên web). Sửa / xóa như việc phát sinh. Xưởng luôn false.
+    /// </summary>
+    public bool IsFixed { get; set; }
+
     /// <summary>(11) Giờ công kế hoạch: dòng từ kế hoạch = bản chụp của kế hoạch; việc phát sinh = người nhập tự điền.</summary>
     public decimal? PlannedMinutes { get; set; }
 

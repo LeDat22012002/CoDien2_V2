@@ -79,6 +79,8 @@ export interface WorkReportSetting {
   publicWorkshopIds: number[];
   /** Xưởng nhập 5S bằng số phút (cộng vào đầu mục 5S ở Tổng hợp, 08/12/2026); rỗng = không xưởng nào. */
   fiveSMinutesWorkshopIds: number[];
+  /** Nhóm báo cáo theo cá nhân (form KHTH, 13/12/2026); rỗng = không nhóm nào. */
+  personalWorkshopIds: number[];
 }
 
 export type UpdateWorkReportSettingRequest = Omit<
@@ -292,7 +294,14 @@ export interface WorkItemBase {
   updatedBy?: string | null;
   /** Họ tên người sửa cuối. */
   updatedByName?: string | null;
+  /** Form cá nhân (13/12/2026): kiểu ngày, phút mỗi ngày, các ngày làm (DATES); null với form xưởng. */
+  dayMode?: WorkDayMode | null;
+  minutesPerDay?: number | null;
+  workDates?: string[] | null;
 }
+
+/** Kiểu ngày làm của form cá nhân: chọn ngày (1 / nhiều ngày) hoặc hằng ngày T2–T7 (trừ ngày vắng). */
+export type WorkDayMode = "DATES" | "DAILY";
 
 /** 1 KTV (kỹ sư) để hiển thị / chọn ở cột (10). */
 export interface EngineerOption {
@@ -326,6 +335,8 @@ export interface WorkPlanItem extends WorkItemBase {
 export interface WorkReportItem extends WorkItemBase {
   /** Dòng kế hoạch gốc; null = việc phát sinh. */
   planItemId?: number | null;
+  /** Form cá nhân: việc không từ kế hoạch người nhập xếp vào I. Công việc cố định (sửa / xóa như phát sinh). */
+  isFixed?: boolean;
   /** Mã công việc của dòng kế hoạch gốc (báo cáo đánh mã riêng; để đối chiếu). */
   planCode?: string | null;
   /**
@@ -389,6 +400,8 @@ export interface WeeklyFormBase {
   totalActualMinutes: number;
   /** Xưởng nhập (16) 5S bằng số phút: ô 5S là số phút, Tổng hợp cộng vào đầu mục 5S (08/12/2026). */
   fiveSInMinutes?: boolean;
+  /** Form báo cáo theo cá nhân (nhóm KHTH, 13/12/2026): lưới, tổng hợp riêng theo người. */
+  isPersonal?: boolean;
 }
 
 export interface WeeklyPlanForm extends WeeklyFormBase {
@@ -460,6 +473,10 @@ interface WorkItemRequestBase {
   engineerIds?: number[];
   note?: string | null;
   sortOrder?: number | null;
+  /** Form cá nhân: kiểu ngày, phút mỗi ngày, các ngày làm "YYYY-MM-DD" (DATES). Form xưởng bỏ trống. */
+  dayMode?: WorkDayMode | null;
+  minutesPerDay?: number | null;
+  workDates?: string[] | null;
 }
 
 export interface PlanItemRequest extends WorkItemRequestBase {
@@ -480,6 +497,8 @@ export interface ReportItemRequest extends WorkItemRequestBase {
   workPermit?: string | null;
   fiveS?: string | null;
   explanation?: string | null;
+  /** Form cá nhân: true = xếp vào I. Công việc cố định (việc không từ kế hoạch). */
+  isFixed?: boolean | null;
 }
 
 export interface UpdateReportItemRequest extends ReportItemRequest {
@@ -615,6 +634,28 @@ export interface WorkReportSummary {
   sundayRows?: WorkReportSummaryRow[];
   /** Dòng tổng của bảng phụ; null khi không có tổ nào. */
   sundayTotal?: WorkReportSummaryRow | null;
+  /** Form báo cáo theo cá nhân (nhóm KHTH): hiện bảng theo người (persons) thay bảng theo tổ/đầu mục. */
+  isPersonal?: boolean;
+  persons?: PersonalSummaryRow[];
+  personTotal?: PersonalSummaryRow | null;
+}
+
+/** Tổng hợp theo người (form cá nhân, 13/12/2026). */
+export interface PersonalSummaryRow {
+  /** null = dòng của nhóm (trưởng nhóm / người không được phân công), tên = tiền tố đơn vị (vd "KHTH"). */
+  employeeId?: number | null;
+  name: string;
+  plannedMinutes: number;
+  /** Báo cáo: thực tế; kế hoạch: null. */
+  actualMinutes?: number | null;
+  diffMinutes?: number | null;
+  /** Ngày vắng T2–T7 (tab Nhân sự). */
+  absentDays: number;
+  /** 480 × (6 − ngày vắng); null với dòng của nhóm. */
+  normMinutes?: number | null;
+  /** % so với định mức (báo cáo: thực tế, kế hoạch: KH). */
+  normPercent?: number | null;
+  itemCount: number;
 }
 
 // ===== Trang công khai: Hôm nay / Phân tích =====
@@ -932,6 +973,8 @@ export interface WorkReportAttendanceSheet {
   units: WorkAttendanceUnit[];
   /** Cả xưởng (các tổ/kíp đang hiện). */
   total: WorkAttendance;
+  /** Nhóm báo cáo theo cá nhân (KHTH): mỗi đơn vị 1 KS; ẩn dòng Vắng / Có mặt / Quy đổi, 1 người thì ẩn tên đơn vị. */
+  isPersonal?: boolean;
 }
 
 export interface WorkAttendanceFilter {
