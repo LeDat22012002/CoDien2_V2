@@ -42,6 +42,12 @@ public class WorkReportSetting : BaseEntity
     /// theo người. Không hiện ở công việc hằng ngày, kế hoạch ngày mai, dashboard, tổng hợp toàn nhà máy.
     /// </summary>
     public List<int> PersonalWorkshopIds { get; set; } = [];
+
+    /// <summary>
+    /// Xưởng hiện cột "% hoàn thành" ở Tổng hợp báo cáo + file Excel xuất (27/12/2026,
+    /// Server/Docs/HUONG_DAN_PHAN_TRAM_HOAN_THANH.md). Chỉ ẩn / hiện: % luôn được tính cho mọi xưởng.
+    /// </summary>
+    public List<int> CompletionPercentWorkshopIds { get; set; } = [];
 }
 
 // ===== Giá trị mặc định =====
@@ -59,4 +65,13 @@ public static class WorkReportDefaults
     public const int DeadlineDayOffset = 7;
     public const int WarnDaysBefore = 2;
     public static readonly TimeOnly DeadlineTime = new(11, 0);
+
+    /// <summary>
+    /// Từ tuần bắt đầu ngày này (tuần 53/2026): báo cáo xưởng nhập (12) thì bắt buộc nhập (14), Tổng hợp tính % hoàn
+    /// thành (tuần trước đó "-"). So theo ngày bắt đầu tuần (27/12/2026).
+    /// </summary>
+    public static readonly DateOnly CompletionPercentFrom = new(2026, 12, 28);
+
+    /// <summary>Tuần bắt đầu <paramref name="weekStart"/> áp dụng bắt buộc (14) / % hoàn thành.</summary>
+    public static bool UsesCompletionPercent(DateOnly weekStart) => weekStart >= CompletionPercentFrom;
 }

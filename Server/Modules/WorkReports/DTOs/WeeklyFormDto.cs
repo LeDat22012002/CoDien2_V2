@@ -135,6 +135,12 @@ public class WorkReportSummaryDto
     /// <summary>Form báo cáo theo cá nhân (nhóm KHTH): FE hiện bảng theo người thay bảng theo tổ/đầu mục.</summary>
     public bool IsPersonal { get; init; }
 
+    /// <summary>
+    /// Hiện cột "% hoàn thành" (27/12/2026): báo cáo của xưởng được chọn ở cài đặt (CompletionPercentWorkshopIds). Chỉ ẩn /
+    /// hiện, số liệu luôn tính.
+    /// </summary>
+    public bool ShowCompletionPercent { get; init; }
+
     /// <summary>Theo người (chỉ form cá nhân).</summary>
     public IReadOnlyList<PersonalSummaryRowDto> Persons { get; init; } = [];
 
@@ -224,6 +230,18 @@ public class WorkReportSummaryRowDto
     public WorkAttendanceDto? Attendance { get; set; }
 
     public int ItemCount { get; init; }
+
+    /// <summary>
+    /// % hoàn thành (27/12/2026, Server/Docs/HUONG_DAN_PHAN_TRAM_HOAN_THANH.md) = Σ (14) ÷ số dòng, (14) trống tính 0%;
+    /// dòng tổng = Σ mọi dòng ÷ tổng số dòng. Null ("-") = kế hoạch, tuần trước 28/12/2026 hoặc không có dòng.
+    /// </summary>
+    public decimal? CompletionPercent { get; init; }
+
+    /// <summary>Số dòng tính % hoàn thành (không gồm dòng phụ 5S).</summary>
+    public int? CompletionItemCount { get; init; }
+
+    /// <summary>Số dòng chưa nhập (14) (tính 0%).</summary>
+    public int? CompletionMissingCount { get; init; }
 
     /// <summary>NOT_STARTED | OPEN | LOCKED; dòng tổng để trống.</summary>
     public string? Status { get; init; }

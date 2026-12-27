@@ -265,7 +265,7 @@ export const lastEditText = (item: {
   updatedByName?: string | null;
 }) =>
   item.updatedAt
-    ? `Sửa lần cuối: ${item.updatedByName ?? item.updatedBy ?? "không rõ"} · ${formatUtcDateTime(item.updatedAt)}`
+    ? `Sửa lần cuối: ${formatUtcDateTime(item.updatedAt)}`
     : undefined;
 
 /** Nhãn "Cả tổ" của dòng: cả đơn vị hoặc "Cả tổ Lò cao 1, 2, Cả tổ Lò cao 3, 4". */
@@ -418,7 +418,7 @@ const renderWorkers = (
   if (item.isWholeUnit) {
     return (
       <Tooltip title={names.join(", ")}>
-        <span className="cursor-help whitespace-pre-line">
+        <span className=" whitespace-pre-line">
           {item.wholeGroups.length > 0
             ? item.wholeGroups
                 .map((group) => wholeGroupLabel(group.name))

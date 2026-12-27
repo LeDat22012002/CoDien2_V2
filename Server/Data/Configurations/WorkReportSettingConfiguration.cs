@@ -23,5 +23,7 @@ public class WorkReportSettingConfiguration : IEntityTypeConfiguration<WorkRepor
 
         // Nhóm báo cáo theo cá nhân: mảng JSON Id đơn vị cấp 1 (13/12/2026)
         builder.Property(x => x.PersonalWorkshopIds).IsUnicode(false).IsRequired();
+        // Xưởng hiện cột % hoàn thành: mảng JSON Id đơn vị cấp 1 (27/12/2026)
+        builder.Property(x => x.CompletionPercentWorkshopIds).IsUnicode(false).IsRequired();
     }
 }

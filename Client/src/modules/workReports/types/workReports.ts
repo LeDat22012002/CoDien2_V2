@@ -81,6 +81,8 @@ export interface WorkReportSetting {
   fiveSMinutesWorkshopIds: number[];
   /** Nhóm báo cáo theo cá nhân (form KHTH, 13/12/2026); rỗng = không nhóm nào. */
   personalWorkshopIds: number[];
+  /** Xưởng hiện cột "% hoàn thành" ở Tổng hợp báo cáo + Excel (27/12/2026); rỗng = không xưởng nào. Chỉ ẩn / hiện. */
+  completionPercentWorkshopIds: number[];
 }
 
 export type UpdateWorkReportSettingRequest = Omit<
@@ -613,6 +615,15 @@ export interface WorkReportSummaryRow {
   /** Cột "Nhân lực CN" = phút Chủ nhật ÷ 450; null = "-" (kíp, hoặc tổ HC không đi làm Chủ nhật trong khoảng đang xem). */
   sundayManpower?: number | null;
   itemCount: number;
+  /**
+   * % hoàn thành (27/12/2026) = Σ (14) ÷ số dòng, (14) trống tính 0%; dòng tổng = Σ mọi dòng ÷ tổng số dòng.
+   * null = "-" (kế hoạch, tuần trước 28/12/2026, không có dòng).
+   */
+  completionPercent?: number | null;
+  /** Số dòng tính % hoàn thành. */
+  completionItemCount?: number | null;
+  /** Số dòng chưa nhập (14) (tính 0%). */
+  completionMissingCount?: number | null;
   status?: FormPhaseStatus | null;
   /** Báo cáo: có mặt so với nhân lực quy đổi trong khoảng lọc (isOverloaded → tô đỏ ô Nhân lực quy đổi). */
   attendance?: WorkAttendance | null;
@@ -636,6 +647,8 @@ export interface WorkReportSummary {
   sundayTotal?: WorkReportSummaryRow | null;
   /** Form báo cáo theo cá nhân (nhóm KHTH): hiện bảng theo người (persons) thay bảng theo tổ/đầu mục. */
   isPersonal?: boolean;
+  /** Hiện cột "% hoàn thành" (xưởng được chọn ở cài đặt; số liệu luôn tính). */
+  showCompletionPercent?: boolean;
   persons?: PersonalSummaryRow[];
   personTotal?: PersonalSummaryRow | null;
 }

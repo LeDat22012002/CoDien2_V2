@@ -63,7 +63,7 @@ public static class WorkItemRequestValidator
             CheckMinutes(errors, "plannedMinutes", request.PlannedMinutes, "Giờ công kế hoạch", required: true);
         }
 
-        CollectReportResult(errors, request);
+        CollectReportResult(errors, request, WorkReportDefaults.UsesCompletionPercent(week.StartDate));
         errors.ThrowIfInvalid();
     }
 
@@ -71,7 +71,11 @@ public static class WorkItemRequestValidator
     /// Dòng báo cáo lấy từ kế hoạch: chỉ kiểm tra các cột được nhập (9)(12)(14)–(18).
     /// <paramref name="requiredWorkerCount"/>: số người kế hoạch (null = không giới hạn, "Cả tổ" thì không kiểm (9)).
     /// </summary>
-    public static void ValidateReportResult(ReportItemRequest request, int? requiredWorkerCount, bool checkWorkers)
+    /// <param name="requireResultPercent">
+    /// Báo cáo xưởng từ tuần 53/2026 (27/12/2026): nhập (12) thì bắt buộc (14). Form cá nhân: false.
+    /// </param>
+    public static void ValidateReportResult(
+        ReportItemRequest request, int? requiredWorkerCount, bool checkWorkers, bool requireResultPercent = false)
     {
         var errors = new Dictionary<string, string[]>();
         if (checkWorkers)
@@ -91,7 +95,7 @@ public static class WorkItemRequestValidator
             }
         }
 
-        CollectReportResult(errors, request);
+        CollectReportResult(errors, request, requireResultPercent);
         if (request.Note?.Length > NoteMaxLength)
         {
             errors["note"] = [$"Ghi chú tối đa {NoteMaxLength} ký tự."];
@@ -133,13 +137,22 @@ public static class WorkItemRequestValidator
         errors.ThrowIfInvalid();
     }
 
-    private static void CollectReportResult(Dictionary<string, string[]> errors, ReportItemRequest request)
+    /// <summary>Nhập (12) mà để trống (14) (báo cáo xưởng từ tuần 53/2026).</summary>
+    public const string ResultPercentRequiredMessage = "Đã nhập giờ thực tế: nhập kết quả thực hiện (%).";
+
+    private static void CollectReportResult(
+        Dictionary<string, string[]> errors, ReportItemRequest request, bool requireResultPercent = false)
     {
         CheckMinutes(errors, "actualMinutes", request.ActualMinutes, "Giờ công thực tế", required: false);
 
         if (request.ResultPercent is < 0 or > 100)
         {
             errors["resultPercent"] = ["Kết quả thực hiện từ 0 đến 100%."];
+        }
+        else if (requireResultPercent && request.ActualMinutes is not null && request.ResultPercent is null)
+        {
+            // % hoàn thành (27/12/2026, Server/Docs/HUONG_DAN_PHAN_TRAM_HOAN_THANH.md)
+            errors["resultPercent"] = [ResultPercentRequiredMessage];
         }
 
         CheckPermitAndFiveS(errors, request.WorkPermit, request.FiveS);

@@ -42,6 +42,7 @@ public class WorkReportScopeService(
         var canExport = await Has(PermissionCodes.WorkReports.Export);
         var canImport = await Has(PermissionCodes.WorkReports.Import);
         var hasWorkshopScope = await Has(PermissionCodes.WorkReports.WorkshopScope);
+        var hasTeamScope = await Has(PermissionCodes.WorkReports.TeamScope);
         var planRights = new PhaseRights(
             await Has(PermissionCodes.WorkReports.PlanCreate),
             await Has(PermissionCodes.WorkReports.PlanUpdate),
@@ -95,6 +96,35 @@ public class WorkReportScopeService(
                     if (tree.GetWorkshop(period.OrgUnitId) is { } workshop)
                     {
                         workshopScopeIds.Add(workshop.Id);
+                    }
+                }
+            }
+
+            if (hasTeamScope)
+            {
+                // team-scope (27/12/2026): như đội trưởng/phó của đội mình thuộc, không cần chức vụ trưởng/phó (vd KS sắp lên
+                // đội trưởng) = đội (TEAM) chứa vị trí của mình trên sơ đồ + đội của tổ/kíp đang phụ trách. Vị trí ở cấp xưởng
+                // / nhà máy (không nằm trong đội nào) không tính
+                var assignedPeriods = canSubmit
+                    ? engineerHistory
+                    : await unitRepository.GetEngineerHistoryAsync(managerId, cancellationToken);
+                var orgUnitIds = positions.Select(x => x.OrgUnitId)
+                    .Concat(assignedPeriods.Where(x => x.IsActiveOn(Today)).Select(x => x.OrgUnitId));
+                foreach (var orgUnitId in orgUnitIds)
+                {
+                    if (tree.GetTeam(orgUnitId) is not { ParentId: not null } team)
+                    {
+                        continue;
+                    }
+
+                    // Đội trực thuộc Nhà máy (đơn vị cấp 1): như trưởng đơn vị cấp 1, giống chức vụ trưởng/phó thật
+                    if (tree.GetWorkshop(team.Id)?.Id == team.Id)
+                    {
+                        headWorkshopIds.Add(team.Id);
+                    }
+                    else
+                    {
+                        headTeamIds.Add(team.Id);
                     }
                 }
             }

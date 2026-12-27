@@ -121,7 +121,8 @@ public class WorkReportService(
                     .Select(x => new SummaryEntry(
                         x.WeeklyFormId, x.WorkCategoryId, WorkItemMapper.EffectiveActualMinutes(x), x.StartDate, x.EndDate,
                         WorkItemMapper.ReportFiveSMinutes(x),
-                        x.Engineers.Count > 0 ? x.Engineers[0].EmployeeId : null, x.PlannedMinutes ?? 0))
+                        x.Engineers.Count > 0 ? x.Engineers[0].EmployeeId : null, x.PlannedMinutes ?? 0,
+                        x.ResultPercent))
                     .ToList();
             },
             async formIds => (await materialRepository.GetByFormIdsAsync(formIds, cancellationToken))
@@ -243,7 +244,8 @@ public class WorkReportService(
             // Dòng từ kế hoạch: cột (1)–(11) theo kế hoạch, chỉ nhận (9) (đúng số người kế hoạch; "Cả tổ" theo kế hoạch)
             // và (12)(14)–(18)
             WorkItemRequestValidator.ValidateReportResult(
-                request, WorkItemMapper.RequiredWorkerCount(item), checkWorkers: !item.IsWholeUnit && !context.IsPersonal);
+                request, WorkItemMapper.RequiredWorkerCount(item), checkWorkers: !item.IsWholeUnit && !context.IsPersonal,
+                requireResultPercent: !context.IsPersonal && WorkReportDefaults.UsesCompletionPercent(context.Week.StartDate));
             if (!item.IsWholeUnit && !context.IsPersonal)
             {
                 request.IsWholeUnit = false;

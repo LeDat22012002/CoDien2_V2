@@ -1369,7 +1369,7 @@ export const PersonalPasteButton = ({ grid }: PersonalPasteButtonProps) => {
     render: (row: ReviewedRow, tt: number) => ReactNode;
   }
 
-  const locked = (row: ReviewedRow, content: ReactNode) => (
+  const locked = (content: ReactNode) => (
     <Tooltip title="Việc theo kế hoạch: chỉ nhập (7)(9)(10)(11)">
       <span>{content}</span>
     </Tooltip>
@@ -1391,7 +1391,7 @@ export const PersonalPasteButton = ({ grid }: PersonalPasteButtonProps) => {
       left: true,
       render: (row) =>
         row.resultOnly ? (
-          locked(row, assigneeLabel(row.draft.assigneeKey))
+          locked(assigneeLabel(row.draft.assigneeKey))
         ) : (
           <Tooltip
             title={webTip(
@@ -1428,7 +1428,7 @@ export const PersonalPasteButton = ({ grid }: PersonalPasteButtonProps) => {
       left: true,
       render: (row) =>
         row.resultOnly ? (
-          locked(row, row.draft.description)
+          locked(row.draft.description)
         ) : (
           <Tooltip title={webTip(row, "description", row.item?.description)}>
             <div>
@@ -1454,7 +1454,7 @@ export const PersonalPasteButton = ({ grid }: PersonalPasteButtonProps) => {
       field: "start",
       render: (row) =>
         row.resultOnly ? (
-          locked(row, dayLabel(row.draft.start))
+          locked(dayLabel(row.draft.start))
         ) : (
           <Tooltip
             title={webTip(
@@ -1497,7 +1497,7 @@ export const PersonalPasteButton = ({ grid }: PersonalPasteButtonProps) => {
       field: "end",
       render: (row) =>
         row.resultOnly ? (
-          locked(row, dayLabel(row.draft.end ?? row.draft.start))
+          locked(dayLabel(row.draft.end ?? row.draft.start))
         ) : row.draft.start === DAILY ? (
           "Hằng ngày"
         ) : (
@@ -1537,7 +1537,7 @@ export const PersonalPasteButton = ({ grid }: PersonalPasteButtonProps) => {
       field: "planned",
       render: (row) =>
         row.resultOnly ? (
-          locked(row, formatNumber(row.item?.plannedMinutes ?? 0))
+          locked(formatNumber(row.item?.plannedMinutes ?? 0))
         ) : (
           <Tooltip title={webTip(row, "planned", row.item?.plannedMinutes)}>
             <div>

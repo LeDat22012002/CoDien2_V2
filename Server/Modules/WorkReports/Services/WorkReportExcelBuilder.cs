@@ -278,7 +278,10 @@ public static partial class WorkReportExcelBuilder
         var totalColumn = 5 + categoryColumns.Count;
         var manpowerColumn = totalColumn + 1;
         var sundayColumn = totalColumn + 2;
-        var noteColumn = totalColumn + 3;
+        // % hoàn thành (27/12/2026): chỉ khi xưởng được chọn ở cài đặt hiện cột (báo cáo), sau cột Chủ nhật
+        var showCompletion = summary.ShowCompletionPercent;
+        var completionColumn = showCompletion ? totalColumn + 3 : 0;
+        var noteColumn = totalColumn + (showCompletion ? 4 : 3);
 
         WriteTitle(sheet, noteColumn, 40,
             $"TỔNG HỢP DỮ LIỆU {(IsPlan(data.Phase) ? "KẾ HOẠCH TUẦN TIẾP THEO" : "BÁO CÁO")} – " +
@@ -287,7 +290,13 @@ public static partial class WorkReportExcelBuilder
 
         var headers = new List<string> { "STT", "Tổ thực hiện", "KTV phụ trách", "Số lượng đầu MVT" };
         headers.AddRange(categoryColumns.Select(x => $"{x.Code}\n(Phút)"));
-        headers.AddRange(["Tổng giờ công\n(Phút)", "Tổng nhân lực (người)", "Tổng nhân lực Chủ nhật", "Ghi chú"]);
+        headers.AddRange(["Tổng giờ công\n(Phút)", "Tổng nhân lực (người)", "Tổng nhân lực Chủ nhật"]);
+        if (showCompletion)
+        {
+            headers.Add("% hoàn thành");
+        }
+
+        headers.Add("Ghi chú");
         for (var index = 0; index < headers.Count; index++)
         {
             sheet.Cell(2, index + 1).Value = headers[index];
@@ -322,6 +331,11 @@ public static partial class WorkReportExcelBuilder
             manpower.Value = (double)item.Manpower;
             manpower.Style.NumberFormat.Format = "#,##0.00";
             SetSundayManpower(sheet.Cell(row, sundayColumn), item.SundayManpower);
+            if (showCompletion)
+            {
+                SetCompletionPercent(sheet.Cell(row, completionColumn), item.CompletionPercent);
+            }
+
             sheet.Cell(row, noteColumn).Value = item.Status == FormPhaseStatuses.Locked ? string.Empty : "Chưa chốt";
             sheet.Row(row).Height = 30;
             row++;
@@ -354,6 +368,12 @@ public static partial class WorkReportExcelBuilder
                 var letter = XLHelper.GetColumnLetterFromNumber(sundayColumn);
                 sundayTotal.FormulaA1 = $"SUM({letter}{firstDataRow}:{letter}{lastDataRow})";
                 sundayTotal.Style.NumberFormat.Format = "#,##0.00";
+            }
+
+            // % hoàn thành cả xưởng: Σ (14) mọi dòng ÷ tổng số dòng (giá trị Server tính, không SUM / trung bình các tổ)
+            if (showCompletion)
+            {
+                SetCompletionPercent(sheet.Cell(row, completionColumn), summary.Total.CompletionPercent);
             }
         }
 
@@ -395,6 +415,13 @@ public static partial class WorkReportExcelBuilder
             IsPlan(data.Phase)
                 ? "- Giờ công: cột (11) Theo kế hoạch của từng tổ/kíp."
                 : "- Giờ công: cột (12) Theo thực tế của từng tổ/kíp (ô trống = theo kế hoạch).",
+            .. showCompletion
+                ? (string[])
+                [
+                    "- % hoàn thành = tổng cột (14) Kết quả thực hiện ÷ số dòng công việc (dòng chưa nhập tính 0%); "
+                    + "dòng Tổng = tổng (14) mọi dòng ÷ tổng số dòng của xưởng.",
+                ]
+                : [],
         ];
         foreach (var note in notes)
         {
@@ -417,6 +444,10 @@ public static partial class WorkReportExcelBuilder
         sheet.Column(totalColumn).Width = 16.3;
         sheet.Column(manpowerColumn).Width = 15.9;
         sheet.Column(sundayColumn).Width = 15.9;
+        if (showCompletion)
+        {
+            sheet.Column(completionColumn).Width = 13.9;
+        }
         sheet.Column(noteColumn).Width = 24.7;
         sheet.Column(constantsColumn).Width = 20.7;
         sheet.Column(constantsColumn + 1).Width = 14.7;
@@ -445,6 +476,20 @@ public static partial class WorkReportExcelBuilder
             AnchorRow: 4,
             WidthColumns: 8,
             HeightRows: 22);
+    }
+
+    /// <summary>Ô % hoàn thành: vd 83,33%; không có (tuần trước 28/12/2026 / không có dòng) = "-".</summary>
+    private static void SetCompletionPercent(IXLCell cell, decimal? value)
+    {
+        if (value is { } percent)
+        {
+            cell.Value = (double)(percent / 100);
+            cell.Style.NumberFormat.Format = "0.00%";
+        }
+        else
+        {
+            cell.Value = "-";
+        }
     }
 
     /// <summary>Ô Tổng nhân lực Chủ nhật: số 2 chữ số lẻ; không có (KIP / tổ HC không đi Chủ nhật) = "-".</summary>

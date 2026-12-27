@@ -46,6 +46,12 @@ public class WorkReportSettingService(
                 await ToWorkshopIdsAsync(personalIds, "personalWorkshopIds", cancellationToken);
         }
 
+        if (request.CompletionPercentWorkshopIds is { } completionIds)
+        {
+            setting.CompletionPercentWorkshopIds =
+                await ToWorkshopIdsAsync(completionIds, "completionPercentWorkshopIds", cancellationToken);
+        }
+
         if (request.FiveSMinutesWorkshopIds is { } fiveSIds)
         {
             setting.FiveSMinutesWorkshopIds =
@@ -74,6 +80,7 @@ public class WorkReportSettingService(
         PublicWorkshopIds = setting.PublicWorkshopIds,
         FiveSMinutesWorkshopIds = setting.FiveSMinutesWorkshopIds,
         PersonalWorkshopIds = setting.PersonalWorkshopIds,
+        CompletionPercentWorkshopIds = setting.CompletionPercentWorkshopIds,
     };
 
     /// <summary>Chỉ nhận xưởng (đơn vị cấp 1) đang hoạt động; lưu theo thứ tự xưởng trên sơ đồ.</summary>

@@ -2222,7 +2222,8 @@ public class WorkReportImportService(
                     break;
                 case ReportItemRequest report:
                     WorkItemRequestValidator.ValidateReportResult(
-                        report, planRow?.RequiredWorkerCount, checkWorkers: planRow is not { IsWholeUnit: true });
+                        report, planRow?.RequiredWorkerCount, checkWorkers: planRow is not { IsWholeUnit: true },
+                        requireResultPercent: WorkReportDefaults.UsesCompletionPercent(lookup.Week.StartDate));
                     break;
             }
         }

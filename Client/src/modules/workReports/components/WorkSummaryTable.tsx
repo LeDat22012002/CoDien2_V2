@@ -89,6 +89,25 @@ const SUNDAY_HINT =
 const formatSunday = (value?: number | null) =>
   value == null ? SUNDAY_EMPTY : formatNumber(value, 2);
 
+/** Chú thích tiêu đề cột % hoàn thành (27/12/2026, Server/Docs/HUONG_DAN_PHAN_TRAM_HOAN_THANH.md). */
+const COMPLETION_HINT =
+  "% hoàn thành = tổng cột (14) Kết quả thực hiện ÷ số dòng công việc (dòng chưa nhập tính 0%). " +
+  "Dòng Tổng cộng = tổng (14) mọi dòng ÷ tổng số dòng của xưởng.";
+
+/** Ô % hoàn thành: "83,33%" (rê chuột: số dòng, dòng chưa nhập); không có = "-". */
+const renderCompletion = (row: WorkReportSummaryRow) => {
+  if (row.completionPercent == null) return SUNDAY_EMPTY;
+  const missing = row.completionMissingCount ?? 0;
+  const tooltip = `Bình quân ${formatNumber(row.completionItemCount ?? 0)} dòng${
+    missing > 0 ? ` · ${formatNumber(missing)} dòng chưa nhập (tính 0%)` : ""
+  }`;
+  return (
+    <Tooltip title={tooltip}>
+      <span>{formatNumber(row.completionPercent, 2)}%</span>
+    </Tooltip>
+  );
+};
+
 /** Cao vùng vẽ biểu đồ tròn khi đứng cạnh bảng. */
 const PIE_HEIGHT = 340;
 
@@ -120,6 +139,7 @@ const WIDTH = {
   total: 80,
   manpower: 76,
   sunday: 64,
+  completion: 76,
   sundayDaily: 76,
 } as const;
 
@@ -303,6 +323,8 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
   const { containerRef, scrollY } = useTableScrollY();
   const hasTotalRow = !!summary && summary.rows.length > 0;
   const hasSunday = !!summary && (summary.sundayRows?.length ?? 0) > 0;
+  /** Cột % hoàn thành: chỉ xưởng được chọn ở cài đặt (27/12/2026). */
+  const showCompletion = !!summary?.showCompletionPercent;
   /** Xem 1 tổ/kíp: biểu đồ nằm dưới bảng. */
   const isUnitView =
     filter.unitId !== undefined ||
@@ -414,7 +436,7 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       // Tổ HC: Chủ nhật tách riêng (phút CN ÷ 450); kíp / tổ không đi CN: "-"
       title: (
         <Tooltip title={SUNDAY_HINT}>
-          <span className="cursor-help text-error">Nhân lực CN</span>
+          <span className=" text-error">Nhân lực CN</span>
         </Tooltip>
       ),
       dataIndex: "sundayManpower",
@@ -423,6 +445,22 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
       align: "center",
       render: (value?: number | null) => formatSunday(value),
     },
+    ...(showCompletion
+      ? [
+          {
+            title: (
+              <Tooltip title={COMPLETION_HINT}>
+                <span>% hoàn thành</span>
+              </Tooltip>
+            ),
+            key: "completionPercent",
+            width: WIDTH.completion,
+            align: "center" as const,
+            render: (_: unknown, row: WorkReportSummaryRow) =>
+              renderCompletion(row),
+          },
+        ]
+      : []),
     // {
     //   title: "Trạng thái",
     //   dataIndex: "status",
@@ -546,7 +584,7 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
                       >
                         <Tooltip title={manpowerTooltip(summary.total)}>
                           <span
-                            className="cursor-help rounded px-1.5 py-0.5"
+                            className=" rounded px-1.5 py-0.5"
                             style={
                               summary.total.attendance?.isOverloaded
                                 ? { background: token.colorErrorBg }
@@ -563,6 +601,14 @@ export const WorkSummaryTable = ({ filter }: WorkSummaryTableProps) => {
                       >
                         {formatSunday(summary.total.sundayManpower)}
                       </Table.Summary.Cell>
+                      {showCompletion && (
+                        <Table.Summary.Cell
+                          index={7 + summary.columns.length}
+                          align="center"
+                        >
+                          {renderCompletion(summary.total)}
+                        </Table.Summary.Cell>
+                      )}
                     </Table.Summary.Row>
                   </Table.Summary>
                 ) : null

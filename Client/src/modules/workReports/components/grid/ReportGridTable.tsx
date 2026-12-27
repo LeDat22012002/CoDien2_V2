@@ -96,6 +96,12 @@ import { sumColumnWidths } from "@/modules/workReports/utils/sheetTableColumns";
 type Row = SheetRow<WorkReportItem, WeeklyReportForm>;
 
 /**
+ * Từ tuần bắt đầu ngày này (tuần 53/2026, 27/12/2026): nhập (12) giờ thực tế thì bắt buộc nhập (14) Kết quả thực hiện
+ * (Server kiểm tra lại; Server/Docs/HUONG_DAN_PHAN_TRAM_HOAN_THANH.md).
+ */
+const RESULT_PERCENT_REQUIRED_FROM = "2026-12-28";
+
+/**
  * Dòng báo cáo đã nhập phần thực hiện (12)(14)–(17) (ghi chú, GPLV, 5S chép từ kế hoạch không tính).
  * Server tính sẵn isResultEntered; thiếu (Server cũ) thì tự tính như trước.
  */
@@ -216,6 +222,9 @@ export const ReportGridTable = ({
   ]);
 
   const canEditAny = forms.some((form) => form.canEditNow);
+  /** Tuần đang xem bắt buộc (14) khi đã nhập (12). */
+  const requiresResultPercent =
+    week.startDate.slice(0, 10) >= RESULT_PERCENT_REQUIRED_FROM;
 
   useEffect(() => {
     const field = pendingFocusRef.current;
@@ -532,9 +541,9 @@ export const ReportGridTable = ({
       // Việc phát sinh nhận biết bằng nền dòng; rê chuột mã để thấy chữ
       const unplannedText =
         row.kind === "item" && row.item.isUnplanned
-          ? "Việc phát sinh (không có trong kế hoạch)"
+          ? "Việc phát sinh"
           : row.kind === "item" && row.item.isPlanEdited
-            ? "Đã sửa so với kế hoạch (kế hoạch giữ nguyên)"
+            ? "Đã sửa so với kế hoạch"
             : undefined;
       const editText =
         row.kind === "item" && item ? lastEditText(item) : undefined;
@@ -740,7 +749,34 @@ export const ReportGridTable = ({
           row,
           "resultPercent",
           "kết quả thực hiện",
-          <Form.Item name="resultPercent" className="mb-0">
+          <Form.Item
+            name="resultPercent"
+            className="mb-0"
+            dependencies={["actualMinutes"]}
+            rules={
+              requiresResultPercent
+                ? [
+                    ({ getFieldValue }) => ({
+                      validator: (_: unknown, value?: number | null) => {
+                        const actual = getFieldValue("actualMinutes") as
+                          | string
+                          | number
+                          | null
+                          | undefined;
+                        const hasActual =
+                          actual !== undefined &&
+                          actual !== null &&
+                          String(actual).trim() !== "";
+                        return hasActual &&
+                          (value === undefined || value === null)
+                          ? Promise.reject(new Error("Nhập kết quả (%)"))
+                          : Promise.resolve();
+                      },
+                    }),
+                  ]
+                : undefined
+            }
+          >
             <InputNumber
               aria-label="Kết quả thực hiện"
               min={0}
@@ -861,13 +897,23 @@ export const ReportGridTable = ({
                 <ItemActions
                   code={item.code}
                   canUpdate={canChange}
-                  canDelete={editor.canDeleteItem(row.form, item)}
+                  canDelete={
+                    item.isUnplanned && editor.canDeleteItem(row.form, item)
+                  }
                   disabled={isBusy}
                   lockedBy={editor.lockOf(row.form.formId, item.id)?.fullName}
                   onEdit={() => startEdit(row.form, item)}
                   onDelete={() => confirmDelete(item)}
                 />
               );
+              // const canChange = editor.canUpdateItem(row.form, item);
+              // return (
+              //   <ItemActions
+              //     code={item.code}
+              //     canUpdate={canChange}
+              //     canDelete={
+              //       item.isUnplanned && editor.canDeleteItem(row.form, item)
+              //     }
             },
           }),
         ]

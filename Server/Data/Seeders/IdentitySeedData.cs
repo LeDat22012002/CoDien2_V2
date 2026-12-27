@@ -62,6 +62,7 @@ public static class IdentitySeedData
         new(PermissionCodes.WorkReports.Manage, "Quản lý báo cáo tuần của đội/xưởng (xem, cấu hình tổ/kíp)", "work-reports", 85),
         new(PermissionCodes.WorkReports.AssignEngineers, "Phân công kỹ sư phụ trách tổ/kíp (trong đội/xưởng mình)", "work-reports", 86),
         new(PermissionCodes.WorkReports.WorkshopScope, "Quản lý toàn xưởng mình thuộc (không cần là quản đốc)", "work-reports", 97),
+        new(PermissionCodes.WorkReports.TeamScope, "Quản lý đội mình thuộc (không cần là đội trưởng/phó)", "work-reports", 98),
         new(PermissionCodes.WorkReports.Configure, "Cấu hình báo cáo tuần (đầu mục, hạn nộp, giờ công)", "work-reports", 87),
         new(PermissionCodes.WorkReports.Unlock, "Mở khóa kế hoạch / báo cáo tuần quá hạn (trong đội/xưởng mình)", "work-reports", 94),
         new(PermissionCodes.WorkReports.Export, "Xuất Excel kế hoạch / báo cáo tuần (tổ/kíp được xem của xưởng)", "work-reports", 95),

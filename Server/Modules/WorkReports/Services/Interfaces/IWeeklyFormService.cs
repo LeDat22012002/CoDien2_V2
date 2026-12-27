@@ -47,6 +47,9 @@ public interface IWeeklyFormService
     /// <summary>Nhóm báo cáo theo cá nhân (WorkReportSetting.PersonalWorkshopIds), đọc 1 lần mỗi request.</summary>
     Task<IReadOnlySet<int>> GetPersonalWorkshopIdsAsync(CancellationToken cancellationToken);
 
+    /// <summary>Xưởng hiện cột % hoàn thành (WorkReportSetting.CompletionPercentWorkshopIds), đọc 1 lần mỗi request.</summary>
+    Task<IReadOnlySet<int>> GetCompletionPercentWorkshopIdsAsync(CancellationToken cancellationToken);
+
     /// <summary>Sheet Tổng hợp của 1 giai đoạn từ phút công theo (form, đầu mục) và vật tư của các form.</summary>
     Task<WorkReportSummaryDto> BuildSummaryAsync(
         WorkReportGridRequest request,
@@ -71,9 +74,14 @@ public interface IWeeklyFormService
 /// Form cá nhân (13/12/2026): EmployeeId = người thực hiện (KTV phụ trách dòng), PlannedMinutes = giờ KH của dòng
 /// (báo cáo: Minutes là thực tế) → Tổng hợp theo người.
 /// </remarks>
+/// <remarks>
+/// % hoàn thành (27/12/2026): ResultPercent = (14) của dòng báo cáo (null = chưa nhập, tính 0%). IsExtra = dòng phụ do
+/// Tổng hợp tự thêm (phút 5S cộng vào đầu mục 5S), không phải 1 dòng công việc → không đếm.
+/// </remarks>
 public readonly record struct SummaryEntry(
     int FormId, int CategoryId, decimal Minutes, DateOnly Start = default, DateOnly End = default,
-    decimal FiveSMinutes = 0, int? EmployeeId = null, decimal PlannedMinutes = 0);
+    decimal FiveSMinutes = 0, int? EmployeeId = null, decimal PlannedMinutes = 0,
+    decimal? ResultPercent = null, bool IsExtra = false);
 
 /// <summary>
 /// Vật tư của 1 form cho Tổng hợp (đếm đầu mã). IsSunday: vật tư của dòng đúng 1 ngày Chủ nhật (đếm ở bảng phụ Chủ nhật

@@ -126,6 +126,12 @@ public static class PermissionCodes
         /// vị trí của người đó trên sơ đồ (hoặc xưởng của tổ/kíp đang phụ trách), như quản đốc. Vd role Quản lý báo cáo tuần.</summary>
         public const string WorkshopScope = "work-reports.workshop-scope";
 
+        /// <summary>Phạm vi đội mình thuộc (27/12/2026), không cần là đội trưởng/phó trên sơ đồ (vd KS sắp lên đội trưởng,
+        /// chưa có quyết định): các quyền báo cáo tuần khác của role (manage, assign-engineers, unlock, plan.*, report.*)
+        /// áp dụng cho các tổ thuộc đội chứa vị trí của người đó trên sơ đồ (hoặc đội của tổ đang phụ trách), như đội
+        /// trưởng. Đội trực thuộc Nhà máy (đơn vị cấp 1): như trưởng đơn vị cấp 1.</summary>
+        public const string TeamScope = "work-reports.team-scope";
+
         /// <summary>Mở khóa kế hoạch / báo cáo đã quá hạn (tối đa 30 ngày) hoặc khóa lại. Phạm vi như 6 quyền thêm/sửa/xóa:
         /// quản đốc/phó → mọi tổ/kíp của xưởng; đội trưởng/phó → tổ thuộc đội; có thêm configure → mọi xưởng.</summary>
         public const string Unlock = "work-reports.unlock";

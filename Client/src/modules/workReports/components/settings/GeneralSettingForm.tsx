@@ -30,6 +30,7 @@ interface SettingFormValues {
   publicWorkshopIds: number[];
   fiveSMinutesWorkshopIds: number[];
   personalWorkshopIds: number[];
+  completionPercentWorkshopIds: number[];
 }
 
 /** So 2 danh sách Id không phân biệt thứ tự. */
@@ -62,8 +63,17 @@ const toTime = (value: string) => {
 /** "HH:mm:ss" → "HH:mm" để so sánh với giá trị TimePicker. */
 const toHourMinute = (value: string) => toTime(value).format("HH:mm");
 
+/** Ô chọn nhiều xưởng (4 ô danh sách xưởng dùng chung 1 cách hiển thị). */
+type WorkshopSelectField =
+  | "publicWorkshopIds"
+  | "fiveSMinutesWorkshopIds"
+  | "personalWorkshopIds"
+  | "completionPercentWorkshopIds";
+
 /**
- * Cấu hình chung: giờ công hiệu dụng/tuần (HC, KIP) để quy đổi nhân lực, hạn nộp mặc định, số ngày cảnh báo.
+ * Cấu hình chung: giờ công hiệu dụng/tuần (HC, KIP) để quy đổi nhân lực, hạn nộp mặc định, số ngày cảnh báo, các danh
+ * sách xưởng. Bố cục rộng hết vùng nội dung (27/12/2026): nút Lưu cạnh dòng mô tả hạn nộp, 5 ô số / thời gian 1 hàng,
+ * 4 ô danh sách xưởng 2 ô / hàng (màn hẹp tự xuống hàng).
  * Đổi hạn mặc định chỉ tính lại hạn chưa tới của tuần chưa chỉnh tay; giờ công mới áp dụng cho form chưa khóa.
  * Nút Lưu chỉ bật khi giá trị trên form khác cấu hình hiện tại của Server.
  */
@@ -104,6 +114,10 @@ export const GeneralSettingForm = () => {
         setting.fiveSMinutesWorkshopIds,
       ) ||
       !sameIds(values.personalWorkshopIds, setting.personalWorkshopIds) ||
+      !sameIds(
+        values.completionPercentWorkshopIds,
+        setting.completionPercentWorkshopIds,
+      ) ||
       values.deadlineTime?.format("HH:mm") !==
         toHourMinute(setting.deadlineTime));
 
@@ -119,6 +133,8 @@ export const GeneralSettingForm = () => {
         publicWorkshopIds: formValues.publicWorkshopIds ?? [],
         fiveSMinutesWorkshopIds: formValues.fiveSMinutesWorkshopIds ?? [],
         personalWorkshopIds: formValues.personalWorkshopIds ?? [],
+        completionPercentWorkshopIds:
+          formValues.completionPercentWorkshopIds ?? [],
       });
       notify.success("Đã lưu cấu hình.");
     } catch (error) {
@@ -126,12 +142,56 @@ export const GeneralSettingForm = () => {
     }
   };
 
+  const workshopOptions = (scopeQuery.data?.workshops ?? []).map(
+    (workshop) => ({
+      value: workshop.workshopId,
+      label: workshop.workshopName,
+    }),
+  );
+
+  /** 4 ô danh sách xưởng: 2 ô / hàng (màn rộng), ghi chú ngắn dưới ô. */
+  const workshopFields: {
+    name: WorkshopSelectField;
+    label: string;
+    placeholder: string;
+    extra: string;
+  }[] = [
+    {
+      name: "publicWorkshopIds",
+      label: "Xưởng hiện trên trang công khai",
+      placeholder: "Mọi xưởng",
+      extra:
+        "Trang /work-reports (Hôm nay, Phân tích, Chi tiết tuần) chỉ hiện các xưởng đã chọn. Để trống = mọi xưởng.",
+    },
+    {
+      name: "fiveSMinutesWorkshopIds",
+      label: "Xưởng nhập 5S bằng số phút",
+      placeholder: "Không xưởng nào",
+      extra:
+        "Ô 5S chỉ nhập số phút; Tổng hợp cộng phút 5S vào đầu mục 5S. Xưởng khác: 5S là chữ, không tính giờ công.",
+    },
+    {
+      name: "personalWorkshopIds",
+      label: "Nhóm báo cáo theo cá nhân",
+      placeholder: "Không nhóm nào",
+      extra:
+        "Như Kế hoạch tổng hợp: KS tự nhập việc của mình, tổng hợp theo người so với định mức 480 phút × ngày có mặt. Không hiện ở Hôm nay, Kế hoạch ngày mai, Dashboard.",
+    },
+    {
+      name: "completionPercentWorkshopIds",
+      label: "Xưởng hiện cột % hoàn thành",
+      placeholder: "Không xưởng nào",
+      extra:
+        "Tổng hợp báo cáo + Excel có cột % hoàn thành = tổng (14) ÷ số dòng (dòng chưa nhập tính 0%). Chỉ ẩn / hiện; (14) luôn bắt buộc khi đã nhập giờ thực tế.",
+    },
+  ];
+
   return (
     <Form<SettingFormValues>
       form={form}
       layout="vertical"
       onFinish={handleSubmit}
-      className="max-w-3xl"
+      className="w-full"
       initialValues={{
         hcMinutesPerWeek: setting.hcMinutesPerWeek,
         shiftMinutesPerWeek: setting.shiftMinutesPerWeek,
@@ -141,16 +201,31 @@ export const GeneralSettingForm = () => {
         publicWorkshopIds: setting.publicWorkshopIds,
         fiveSMinutesWorkshopIds: setting.fiveSMinutesWorkshopIds ?? [],
         personalWorkshopIds: setting.personalWorkshopIds ?? [],
+        completionPercentWorkshopIds:
+          setting.completionPercentWorkshopIds ?? [],
       }}
     >
-      <Alert
-        type="info"
-        showIcon
-        className="mb-4"
-        title={setting.deadlineDescription}
-      />
+      {/* Hàng đầu: mô tả hạn nộp + nút Lưu (luôn thấy, không phải cuộn xuống) */}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <Alert
+          type="info"
+          showIcon
+          className="min-w-0 flex-1"
+          title={setting.deadlineDescription}
+        />
+        <Button
+          type="primary"
+          htmlType="submit"
+          icon={<SaveOutlined />}
+          loading={updateMutation.isPending}
+          disabled={!isDirty}
+        >
+          Lưu cấu hình
+        </Button>
+      </div>
+      {/* Giờ công + hạn nộp: 5 ô trên 1 hàng (màn rộng) */}
       <Row gutter={16}>
-        <Col xs={24} md={12}>
+        <Col xs={24} sm={12} xl={5}>
           <Form.Item
             name="hcMinutesPerWeek"
             label="Giờ công hiệu dụng HC (phút/tuần)"
@@ -165,7 +240,7 @@ export const GeneralSettingForm = () => {
             />
           </Form.Item>
         </Col>
-        <Col xs={24} md={12}>
+        <Col xs={24} sm={12} xl={6}>
           <Form.Item
             name="shiftMinutesPerWeek"
             label="Giờ công hiệu dụng KIP (phút/tuần)"
@@ -180,7 +255,7 @@ export const GeneralSettingForm = () => {
             />
           </Form.Item>
         </Col>
-        <Col xs={24} md={8}>
+        <Col xs={24} sm={8} xl={5}>
           <Form.Item
             name="deadlineDayOffset"
             label="Ngày hạn báo cáo tuần N"
@@ -190,7 +265,7 @@ export const GeneralSettingForm = () => {
             <Select options={DEADLINE_DAY_OPTIONS} />
           </Form.Item>
         </Col>
-        <Col xs={12} md={8}>
+        <Col xs={12} sm={8} xl={4}>
           <Form.Item
             name="deadlineTime"
             label="Giờ khóa"
@@ -204,7 +279,7 @@ export const GeneralSettingForm = () => {
             />
           </Form.Item>
         </Col>
-        <Col xs={12} md={8}>
+        <Col xs={12} sm={8} xl={4}>
           <Form.Item
             name="warnDaysBefore"
             label="Cảnh báo trước (ngày)"
@@ -213,73 +288,28 @@ export const GeneralSettingForm = () => {
             <InputNumber min={0} max={6} className="w-full" />
           </Form.Item>
         </Col>
-        <Col xs={24}>
-          <Form.Item
-            name="publicWorkshopIds"
-            label="Xưởng hiện trên trang công khai"
-            extra="Trang /work-reports (Hôm nay, Phân tích, Chi tiết tuần) chỉ hiện các xưởng đã chọn; xưởng khác tạm ẩn. Để trống = mọi xưởng."
-          >
-            <Select
-              mode="multiple"
-              allowClear
-              placeholder="Mọi xưởng"
-              loading={scopeQuery.isLoading}
-              optionFilterProp="label"
-              options={(scopeQuery.data?.workshops ?? []).map((workshop) => ({
-                value: workshop.workshopId,
-                label: workshop.workshopName,
-              }))}
-            />
-          </Form.Item>
-        </Col>
-        <Col xs={24}>
-          <Form.Item
-            name="fiveSMinutesWorkshopIds"
-            label="Xưởng nhập 5S bằng số phút"
-            extra="Ô 5S của các xưởng này chỉ nhập số phút (vd 30). Tab Tổng hợp cộng phút 5S của mọi dòng vào đầu mục 5S (báo cáo: dòng đã nhập giờ thực tế). Xưởng khác: 5S là chữ, không tính giờ công."
-          >
-            <Select
-              mode="multiple"
-              allowClear
-              placeholder="Không xưởng nào"
-              loading={scopeQuery.isLoading}
-              optionFilterProp="label"
-              options={(scopeQuery.data?.workshops ?? []).map((workshop) => ({
-                value: workshop.workshopId,
-                label: workshop.workshopName,
-              }))}
-            />
-          </Form.Item>
-        </Col>
-        <Col xs={24}>
-          <Form.Item
-            name="personalWorkshopIds"
-            label="Nhóm báo cáo theo cá nhân"
-            extra="Nhóm như Kế hoạch tổng hợp: KS tự nhập việc của mình (chọn ngày / hằng ngày × phút), tổng hợp theo người so với định mức 480 phút × ngày có mặt. Không hiện ở Công việc hằng ngày, Kế hoạch ngày mai, Dashboard và không cộng vào nhà máy."
-          >
-            <Select
-              mode="multiple"
-              allowClear
-              placeholder="Không nhóm nào"
-              loading={scopeQuery.isLoading}
-              showSearch={{ optionFilterProp: "label" }}
-              options={(scopeQuery.data?.workshops ?? []).map((workshop) => ({
-                value: workshop.workshopId,
-                label: workshop.workshopName,
-              }))}
-            />
-          </Form.Item>
-        </Col>
       </Row>
-      <Button
-        type="primary"
-        htmlType="submit"
-        icon={<SaveOutlined />}
-        loading={updateMutation.isPending}
-        disabled={!isDirty}
-      >
-        Lưu cấu hình
-      </Button>
+      {/* Danh sách xưởng: 2 ô / hàng */}
+      <Row gutter={16}>
+        {workshopFields.map((field) => (
+          <Col key={field.name} xs={24} lg={12}>
+            <Form.Item
+              name={field.name}
+              label={field.label}
+              extra={field.extra}
+            >
+              <Select
+                mode="multiple"
+                allowClear
+                placeholder={field.placeholder}
+                loading={scopeQuery.isLoading}
+                showSearch={{ optionFilterProp: "label" }}
+                options={workshopOptions}
+              />
+            </Form.Item>
+          </Col>
+        ))}
+      </Row>
     </Form>
   );
 };

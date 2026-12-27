@@ -316,7 +316,10 @@ public class WeeklyFormService(
             entries = entries
                 .Concat(entries
                     .Where(x => x.FiveSMinutes > 0)
-                    .Select(x => x with { CategoryId = fiveSCategory.Id, Minutes = x.FiveSMinutes, FiveSMinutes = 0 }))
+                    .Select(x => x with
+                    {
+                        CategoryId = fiveSCategory.Id, Minutes = x.FiveSMinutes, FiveSMinutes = 0, IsExtra = true,
+                    }))
                 .ToList();
         }
 
@@ -334,6 +337,8 @@ public class WeeklyFormService(
         var isReport = NormalizePhase(phase) == WorkReportPhases.Report;
         var rangeFrom = request.FromDate is { } f && f > week.StartDate ? f : week.StartDate;
         var rangeTo = request.ToDate is { } t && t < week.EndDate ? t : week.EndDate;
+        // % hoàn thành (27/12/2026, Server/Docs/HUONG_DAN_PHAN_TRAM_HOAN_THANH.md): báo cáo từ tuần 53/2026; tuần trước "-"
+        var usesCompletion = isReport && WorkReportDefaults.UsesCompletionPercent(week.StartDate);
         var absencesByUnit = isReport
             ? (await absenceRepository.GetByUnitsAsync(
                 contexts.Select(x => x.Form.WorkReportUnitId).Distinct().ToList(), rangeFrom, rangeTo, cancellationToken))
@@ -405,6 +410,10 @@ public class WeeklyFormService(
                 SundayManpower = sundayManpower,
                 // Số dòng: cả tuần (gồm dòng Chủ nhật)
                 ItemCount = allEntries.Count,
+                // % hoàn thành: mọi dòng của tổ (gồm dòng Chủ nhật tổ HC)
+                CompletionPercent = usesCompletion ? CompletionOf(allEntries).Percent : null,
+                CompletionItemCount = usesCompletion ? CompletionOf(allEntries).Count : null,
+                CompletionMissingCount = usesCompletion ? CompletionOf(allEntries).Missing : null,
                 Status = context.State.Status,
                 Attendance = absencesByUnit is null
                     ? null
@@ -433,6 +442,9 @@ public class WeeklyFormService(
         return new WorkReportSummaryDto
         {
             IsPersonal = isPersonal,
+            // Chỉ ẩn / hiện cột (% luôn tính): báo cáo, xưởng được chọn ở cài đặt, không phải form cá nhân
+            ShowCompletionPercent = isReport && !isPersonal
+                && (await GetCompletionPercentWorkshopIdsAsync(cancellationToken)).Contains(request.WorkshopId),
             Persons = persons,
             PersonTotal = personTotal,
             WorkshopId = request.WorkshopId,
@@ -453,6 +465,10 @@ public class WeeklyFormService(
                 SundayMinutes = rows.Sum(x => x.SundayMinutes),
                 SundayManpower = sundayRows.Count > 0 ? sundayRows.Sum(x => x.SundayManpower ?? 0) : null,
                 ItemCount = rows.Sum(x => x.ItemCount),
+                // Cả xưởng: Σ (14) mọi dòng ÷ tổng số dòng (không lấy trung bình % các tổ)
+                CompletionPercent = usesCompletion ? CompletionOf(entries).Percent : null,
+                CompletionItemCount = usesCompletion ? CompletionOf(entries).Count : null,
+                CompletionMissingCount = usesCompletion ? CompletionOf(entries).Missing : null,
                 Attendance = isReport
                     ? WorkAttendanceCalculator.Total(
                         rows.Where(x => x.Attendance is not null).Select(x => x.Attendance!).ToList(),
@@ -626,6 +642,25 @@ public class WeeklyFormService(
 
     private IReadOnlySet<int>? _fiveSMinutesWorkshopIds;
     private IReadOnlySet<int>? _personalWorkshopIds;
+    private IReadOnlySet<int>? _completionPercentWorkshopIds;
+
+    /// <summary>Xưởng hiện cột % hoàn thành (WorkReportSetting.CompletionPercentWorkshopIds), đọc 1 lần mỗi request.</summary>
+    public async Task<IReadOnlySet<int>> GetCompletionPercentWorkshopIdsAsync(CancellationToken cancellationToken) =>
+        _completionPercentWorkshopIds ??=
+            (await settingRepository.GetAsync(cancellationToken)).CompletionPercentWorkshopIds.ToHashSet();
+
+    /// <summary>
+    /// % hoàn thành của các dòng (27/12/2026): bình quân đều (14) theo dòng, (14) trống tính 0%. Bỏ dòng phụ (IsExtra).
+    /// Không có dòng nào → null ("-").
+    /// </summary>
+    private static (decimal? Percent, int Count, int Missing) CompletionOf(IEnumerable<SummaryEntry> entries)
+    {
+        var items = entries.Where(x => !x.IsExtra).ToList();
+        return items.Count == 0
+            ? (null, 0, 0)
+            : (Math.Round(items.Sum(x => x.ResultPercent ?? 0) / items.Count, 2), items.Count,
+                items.Count(x => x.ResultPercent is null));
+    }
 
     /// <summary>Nhóm báo cáo theo cá nhân (WorkReportSetting.PersonalWorkshopIds), đọc 1 lần mỗi request.</summary>
     public async Task<IReadOnlySet<int>> GetPersonalWorkshopIdsAsync(CancellationToken cancellationToken) =>
